@@ -170,7 +170,7 @@
             const resp = await fetch(BASE_PATH + '/api/billing/create-pro-payment', { method: 'POST' });
             const data = await resp.json();
             if (!resp.ok || !data.ok || !data.confirmation_url) {
-                alert(data.detail || data.error || 'Не удалось создать платёж');
+                alert(data.message || data.detail || data.error || 'Не удалось создать платёж');
                 if (btn) { btn.disabled = false; btn.textContent = 'Оплатить 319 ₽'; }
                 return;
             }

@@ -1484,6 +1484,31 @@ def _yookassa_auth() -> tuple[str, str]:
     return YOOKASSA_SHOP_ID, YOOKASSA_SECRET_KEY
 
 
+class YooKassaApiError(Exception):
+    def __init__(self, status_code: int, data: dict | None = None, message: str = ""):
+        self.status_code = status_code
+        self.data = data or {}
+        self.message = message or str(self.data)
+        super().__init__(self.message)
+
+
+def _yookassa_user_message(data: dict) -> str:
+    desc = str(data.get("description") or data.get("message") or "").strip()
+    code = str(data.get("code") or "").strip()
+    low = desc.lower()
+    if "payment form is missing" in low or "платёжн" in low and "форм" in low:
+        return (
+            "В магазине ЮKassa не подключена платёжная форма. "
+            "В кабинете ЮKassa откройте настройки приёма платежей "
+            "или напишите менеджеру ЮMoney, чтобы включили redirect/форму оплаты."
+        )
+    if code == "invalid_credentials" or "authentication" in low:
+        return "Неверный shopId или секретный ключ ЮKassa. Проверьте /etc/biobook.env."
+    if desc:
+        return f"ЮKassa: {desc}"
+    return "ЮKassa отклонила создание платежа."
+
+
 def _yookassa_request(method: str, path: str, *, json_body: dict | None = None, idempotence_key: str = "") -> dict:
     if not yookassa_configured():
         raise RuntimeError("YooKassa is not configured")
@@ -1504,7 +1529,8 @@ def _yookassa_request(method: str, path: str, *, json_body: dict | None = None, 
     except Exception:
         data = {"raw": (resp.text or "")[:500]}
     if resp.status_code >= 400:
-        raise RuntimeError(f"YooKassa {resp.status_code}: {data}")
+        payload = data if isinstance(data, dict) else {"raw": str(data)[:500]}
+        raise YooKassaApiError(resp.status_code, payload, _yookassa_user_message(payload))
     return data if isinstance(data, dict) else {"data": data}
 
 
@@ -4295,8 +4321,22 @@ async def create_pro_payment(request: Request, db: Session = Depends(get_db)):
     idem = str(uuid.uuid4())
     try:
         payment = _yookassa_request("POST", "/payments", json_body=payload, idempotence_key=idem)
+    except YooKassaApiError as e:
+        return JSONResponse(
+            {
+                "ok": False,
+                "error": "YooKassaError",
+                "message": e.message,
+                "detail": e.message,
+                "yookassa_code": (e.data or {}).get("code"),
+            },
+            status_code=400,
+        )
     except Exception as e:
-        return JSONResponse({"ok": False, "error": "YooKassaError", "detail": str(e)[:300]}, status_code=502)
+        return JSONResponse(
+            {"ok": False, "error": "YooKassaError", "message": "Не удалось связаться с ЮKassa", "detail": str(e)[:300]},
+            status_code=502,
+        )
 
     pid = str(payment.get("id") or "").strip()
     confirmation = (payment.get("confirmation") or {}) if isinstance(payment, dict) else {}
