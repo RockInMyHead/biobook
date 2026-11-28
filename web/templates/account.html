@@ -90,6 +90,9 @@
     <p class="text-sm" style="color: var(--text-muted);">Профиль, пароль и использование хранилища</p>
 </div>
 
+{% if paid in ['1', 'true', 'yes'] %}
+<div class="alert alert-ok" id="paidBanner">Проверяем оплату Pro… Если ЮKassa уже списала деньги, тариф обновится автоматически.</div>
+{% endif %}
 {% if msg == 'PasswordChanged' %}
 <div class="alert alert-ok">Пароль обновлён.</div>
 {% endif %}
@@ -127,10 +130,18 @@
         <p class="account-meta"><strong>Email:</strong> {{ profile.email or '—' }}</p>
         <p class="account-meta"><strong>Имя:</strong> {{ profile.display_name or '—' }}</p>
         <p class="account-meta"><strong>Тариф:</strong> {{ plan_label }}{% if user_plan == 'free' %} · без ИИ{% endif %}</p>
-        <div class="mt-4 flex flex-wrap gap-2">
-            <a href="{{ base_path }}/profile/{{ user }}?user={{ user }}" class="text-sm font-medium no-underline" style="color: var(--primary);">Публичный профиль</a>
+        {% if plan_expires_at %}
+        <p class="account-meta"><strong>Действует до:</strong> {{ plan_expires_at[:10] }}</p>
+        {% endif %}
+        <div class="mt-4 flex flex-wrap gap-2 items-center">
+            {% if yookassa_ready %}
+            <button type="button" id="accountPayPro" class="font-bold py-2 px-4 rounded-full text-sm" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;">
+                {% if user_plan in ['pro', 'student'] %}Продлить Pro · {{ pro_price }} ₽{% else %}Оплатить Pro · {{ pro_price }} ₽{% endif %}
+            </button>
+            {% endif %}
+            <a href="{{ base_path }}/pricing" class="text-sm font-medium no-underline" style="color: var(--primary);">Тарифы</a>
             <span style="color: var(--text-muted);">·</span>
-            <a href="{{ base_path }}/pricing?user={{ user }}" class="text-sm font-medium no-underline" style="color: var(--primary);">Тарифы</a>
+            <a href="{{ base_path }}/profile/{{ user }}?user={{ user }}" class="text-sm font-medium no-underline" style="color: var(--primary);">Публичный профиль</a>
         </div>
     </section>
 
@@ -176,6 +187,48 @@
     const input = document.getElementById('accountAvatarInput');
     const box = document.getElementById('accountAvatar');
     const removeBtn = document.getElementById('accountAvatarRemove');
+    const YOOKASSA_READY = {{ 'true' if yookassa_ready else 'false' }};
+    const PAID_RETURN = {{ 'true' if paid in ['1', 'true', 'yes'] else 'false' }};
+
+    async function payPro() {
+        if (!YOOKASSA_READY) {
+            alert('Оплата временно недоступна');
+            return;
+        }
+        const btn = document.getElementById('accountPayPro');
+        if (btn) { btn.disabled = true; btn.textContent = 'Создаём платёж…'; }
+        try {
+            const resp = await fetch(BASE_PATH + '/api/billing/create-pro-payment', { method: 'POST' });
+            const data = await resp.json();
+            if (!resp.ok || !data.ok || !data.confirmation_url) {
+                alert(data.detail || data.error || 'Не удалось создать платёж');
+                if (btn) { btn.disabled = false; btn.textContent = 'Оплатить Pro'; }
+                return;
+            }
+            window.location.href = data.confirmation_url;
+        } catch (e) {
+            alert('Ошибка сети');
+            if (btn) { btn.disabled = false; }
+        }
+    }
+    document.getElementById('accountPayPro')?.addEventListener('click', payPro);
+
+    if (PAID_RETURN) {
+        fetch(BASE_PATH + '/api/billing/sync-payment')
+            .then(r => r.json())
+            .then(data => {
+                const banner = document.getElementById('paidBanner');
+                if (data && data.ok && data.status === 'succeeded') {
+                    if (banner) banner.textContent = 'Pro оплачен. Тариф активен' + (data.plan_expires_at ? (' до ' + String(data.plan_expires_at).slice(0, 10)) : '') + '.';
+                    try { if (typeof ym === 'function') ym(114213599, 'reachGoal', 'bn_paid_pro'); } catch (e) {}
+                    try { if (typeof window.bnGoal === 'function') window.bnGoal('bn_paid_pro'); } catch (e) {}
+                    setTimeout(() => location.href = BASE_PATH + '/account', 1200);
+                } else if (banner) {
+                    banner.textContent = 'Платёж ещё обрабатывается. Обновите страницу через минуту или напишите в поддержку.';
+                }
+            })
+            .catch(() => {});
+    }
 
     function paint(url) {
         if (!box) return;

@@ -109,6 +109,16 @@ _TG_POLLER_STARTED = False
 _TG_LOG = logging.getLogger("uvicorn.error.telegram")
 _TG_JOURNAL_SIZE = 500
 
+# YooKassa (Pro subscription — one month = 319 ₽)
+YOOKASSA_SHOP_ID = (os.environ.get("YOOKASSA_SHOP_ID") or "").strip()
+YOOKASSA_SECRET_KEY = (os.environ.get("YOOKASSA_SECRET_KEY") or "").strip()
+YOOKASSA_RETURN_URL = (
+    os.environ.get("YOOKASSA_RETURN_URL") or f"{os.environ.get('SITE_ORIGIN', 'https://labjournal.tech').rstrip('/')}/account"
+).strip()
+YOOKASSA_API = "https://api.yookassa.ru/v3"
+PRO_PRICE_RUB = (os.environ.get("PRO_PRICE_RUB") or "319.00").strip() or "319.00"
+PRO_PERIOD_DAYS = int((os.environ.get("PRO_PERIOD_DAYS") or "30").strip() or "30")
+
 
 def _ocr_vision_model_candidates() -> list[str]:
     """Primary from env, then alternates (Claude → Qwen VL → Llama Vision → OpenAI)."""
@@ -395,6 +405,8 @@ def path_is_public(path: str) -> bool:
     if path == "/api/labos-lead":
         return True
     if path == "/api/tg/webhook":
+        return True
+    if path == "/api/billing/yookassa-webhook":
         return True
     return False
 
@@ -885,6 +897,19 @@ class ExportTemplateDB(Base):
     html = Column(Text, default="")
     created_at = Column(String, default=lambda: datetime.datetime.now().isoformat())
     updated_at = Column(String, default=lambda: datetime.datetime.now().isoformat())
+
+
+class YooPaymentDB(Base):
+    """Платежи ЮKassa за тариф Pro (1 месяц)."""
+    __tablename__ = "yoo_payments"
+    id = Column(String, primary_key=True)  # payment id from YooKassa
+    username = Column(String, ForeignKey("users.username"), index=True)
+    status = Column(String, default="pending")  # pending | succeeded | canceled
+    amount = Column(String, default="319.00")
+    currency = Column(String, default="RUB")
+    description = Column(String, default="")
+    created_at = Column(String, default="")
+    paid_at = Column(String, default="")
 
 
 Base.metadata.create_all(bind=engine)
@@ -1434,6 +1459,114 @@ def grant_welcome_trial(user: UserDB) -> None:
     end = datetime.datetime.now() + datetime.timedelta(days=days)
     user.plan = "pro"
     user.plan_expires_at = end.replace(microsecond=0).isoformat()
+
+
+def yookassa_configured() -> bool:
+    return bool(YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY)
+
+
+def grant_pro_period(user: UserDB, days: int | None = None) -> str:
+    """Activate/extend Pro from now (or from current expiry if still active). Returns ISO end."""
+    period = max(1, int(days if days is not None else PRO_PERIOD_DAYS))
+    now = datetime.datetime.now()
+    plan = (getattr(user, "plan", None) or "free").strip()
+    current_end = _parse_iso_dt((getattr(user, "plan_expires_at", None) or "").strip())
+    base = now
+    if plan in ("pro", "student") and current_end and current_end > now:
+        base = current_end
+    end = (base + datetime.timedelta(days=period)).replace(microsecond=0)
+    user.plan = "pro"
+    user.plan_expires_at = end.isoformat()
+    return user.plan_expires_at
+
+
+def _yookassa_auth() -> tuple[str, str]:
+    return YOOKASSA_SHOP_ID, YOOKASSA_SECRET_KEY
+
+
+def _yookassa_request(method: str, path: str, *, json_body: dict | None = None, idempotence_key: str = "") -> dict:
+    if not yookassa_configured():
+        raise RuntimeError("YooKassa is not configured")
+    url = f"{YOOKASSA_API}{path}"
+    headers = {"Content-Type": "application/json"}
+    if idempotence_key:
+        headers["Idempotence-Key"] = idempotence_key
+    with httpx.Client(timeout=30.0) as client:
+        resp = client.request(
+            method,
+            url,
+            auth=_yookassa_auth(),
+            headers=headers,
+            json=json_body,
+        )
+    try:
+        data = resp.json()
+    except Exception:
+        data = {"raw": (resp.text or "")[:500]}
+    if resp.status_code >= 400:
+        raise RuntimeError(f"YooKassa {resp.status_code}: {data}")
+    return data if isinstance(data, dict) else {"data": data}
+
+
+def _apply_succeeded_yoo_payment(db: Session, payment: dict) -> bool:
+    """Mark local payment succeeded and grant Pro. Idempotent. Returns True if newly applied."""
+    pid = str(payment.get("id") or "").strip()
+    if not pid:
+        return False
+    status = str(payment.get("status") or "").strip()
+    if status != "succeeded":
+        return False
+    meta = payment.get("metadata") or {}
+    username = str(meta.get("username") or "").strip()
+    try:
+        days = int(str(meta.get("period_days") or PRO_PERIOD_DAYS))
+    except ValueError:
+        days = PRO_PERIOD_DAYS
+    row = db.query(YooPaymentDB).filter(YooPaymentDB.id == pid).first()
+    if row and (row.status or "") == "succeeded":
+        return False
+    if not username and row:
+        username = row.username
+    user = db.query(UserDB).filter(UserDB.username == username).first() if username else None
+    if not user:
+        return False
+    paid_at = datetime.datetime.now().replace(microsecond=0).isoformat()
+    amount_obj = payment.get("amount") or {}
+    amount = str(amount_obj.get("value") or (row.amount if row else PRO_PRICE_RUB))
+    if not row:
+        row = YooPaymentDB(
+            id=pid,
+            username=username,
+            status="succeeded",
+            amount=amount,
+            currency=str(amount_obj.get("currency") or "RUB"),
+            description=str(payment.get("description") or ""),
+            created_at=paid_at,
+            paid_at=paid_at,
+        )
+        db.add(row)
+    else:
+        row.status = "succeeded"
+        row.paid_at = paid_at
+        row.amount = amount
+    expires = grant_pro_period(user, days=days)
+    db.commit()
+    try:
+        tg_notify(
+            "✅ <b>Оплата Pro</b>\n"
+            f"Пользователь: <code>{_tg_escape(username)}</code>\n"
+            f"Сумма: {_tg_escape(amount)} ₽\n"
+            f"До: {_tg_escape(expires)}\n"
+            f"payment: <code>{_tg_escape(pid)}</code>",
+            purpose="billing_pro_paid",
+        )
+    except Exception:
+        pass
+    try:
+        audit_log(db, username, "payment_pro", "billing", pid, details=json.dumps({"amount": amount, "until": expires}))
+    except Exception:
+        pass
+    return True
 
 
 def sync_user_plan_effective(user: UserDB, db: Session) -> str:
@@ -4057,11 +4190,14 @@ async def experiment_graph_page(request: Request, user: str, db: Session = Depen
 
 @app.get("/pricing", response_class=HTMLResponse)
 async def pricing_page(request: Request, user: str = "", db: Session = Depends(get_db)):
+    session_user = get_session_username(request)
+    user = session_user or user
     plan = "free"
     if user:
         u = db.query(UserDB).filter(UserDB.username == user).first()
         if u:
             plan = sync_user_plan_effective(u, db)
+    pro_cta = "Продлить на месяц" if plan in ("student", "pro") else "Оплатить 319 ₽"
     plans = [
         {
             "id": "free",
@@ -4075,11 +4211,11 @@ async def pricing_page(request: Request, user: str = "", db: Session = Depends(g
                 "Отчёты DOCX / PDF",
                 "Без ИИ-агента",
             ],
-            "cta": "Текущий тариф" if plan == "free" else "Перейти",
+            "cta": "Текущий тариф" if plan == "free" else "На Free",
             "highlight": False,
         },
         {
-            "id": "student",
+            "id": "pro",
             "name": "Pro",
             "price": "319 ₽",
             "period": "в месяц",
@@ -4090,7 +4226,7 @@ async def pricing_page(request: Request, user: str = "", db: Session = Depends(g
                 "Презентации из отчёта",
                 "Друзья, чаты, 20 ГБ",
             ],
-            "cta": "Текущий тариф" if plan in ("student", "pro") else "Выбрать 319 ₽",
+            "cta": pro_cta,
             "highlight": True,
         },
         {
@@ -4117,7 +4253,142 @@ async def pricing_page(request: Request, user: str = "", db: Session = Depends(g
             "plan_label": PLAN_LABELS.get(plan, "Бесплатный"),
             "plans": plans,
             "active_page": "pricing",
+            "yookassa_ready": yookassa_configured(),
+            "logged_in": bool(session_user),
         },
+    )
+
+
+@app.post("/api/billing/create-pro-payment")
+async def create_pro_payment(request: Request, db: Session = Depends(get_db)):
+    session_user = get_session_username(request)
+    if not session_user:
+        return JSONResponse({"ok": False, "error": "LoginRequired"}, status_code=401)
+    if not yookassa_configured():
+        return JSONResponse({"ok": False, "error": "PaymentsUnavailable"}, status_code=503)
+    u = db.query(UserDB).filter(UserDB.username == session_user).first()
+    if not u:
+        return JSONResponse({"ok": False, "error": "UserNotFound"}, status_code=404)
+    if (u.is_banned or "").lower() == "true":
+        return JSONResponse({"ok": False, "error": "Banned"}, status_code=403)
+
+    return_url = YOOKASSA_RETURN_URL
+    if "paid=" not in return_url:
+        sep = "&" if "?" in return_url else "?"
+        return_url = f"{return_url}{sep}paid=1"
+
+    amount_value = PRO_PRICE_RUB
+    if "." not in amount_value:
+        amount_value = f"{amount_value}.00"
+    description = f"Lab-Journal Pro — {PRO_PERIOD_DAYS} дн. ({session_user})"
+    payload = {
+        "amount": {"value": amount_value, "currency": "RUB"},
+        "capture": True,
+        "confirmation": {"type": "redirect", "return_url": return_url},
+        "description": description[:128],
+        "metadata": {
+            "username": session_user,
+            "plan": "pro",
+            "period_days": str(PRO_PERIOD_DAYS),
+        },
+    }
+    idem = str(uuid.uuid4())
+    try:
+        payment = _yookassa_request("POST", "/payments", json_body=payload, idempotence_key=idem)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "YooKassaError", "detail": str(e)[:300]}, status_code=502)
+
+    pid = str(payment.get("id") or "").strip()
+    confirmation = (payment.get("confirmation") or {}) if isinstance(payment, dict) else {}
+    conf_url = str(confirmation.get("confirmation_url") or "").strip()
+    if not pid or not conf_url:
+        return JSONResponse({"ok": False, "error": "InvalidPaymentResponse"}, status_code=502)
+
+    now = datetime.datetime.now().replace(microsecond=0).isoformat()
+    row = YooPaymentDB(
+        id=pid,
+        username=session_user,
+        status=str(payment.get("status") or "pending"),
+        amount=amount_value,
+        currency="RUB",
+        description=description[:200],
+        created_at=now,
+        paid_at="",
+    )
+    db.merge(row)
+    db.commit()
+    try:
+        audit_log(db, session_user, "payment_create", "billing", pid, details=json.dumps({"amount": amount_value}))
+    except Exception:
+        pass
+    return JSONResponse({"ok": True, "payment_id": pid, "confirmation_url": conf_url})
+
+
+@app.post("/api/billing/yookassa-webhook")
+async def yookassa_webhook(request: Request, db: Session = Depends(get_db)):
+    """HTTP-уведомления ЮKassa: payment.succeeded → Pro."""
+    try:
+        body = await request.json()
+    except Exception:
+        return Response(status_code=400)
+    event = str(body.get("event") or "")
+    obj = body.get("object") or {}
+    if event == "payment.succeeded" or (isinstance(obj, dict) and obj.get("status") == "succeeded"):
+        pid = str(obj.get("id") or "").strip()
+        if pid and yookassa_configured():
+            try:
+                payment = _yookassa_request("GET", f"/payments/{pid}")
+            except Exception:
+                payment = obj if isinstance(obj, dict) else {}
+            try:
+                _apply_succeeded_yoo_payment(db, payment if isinstance(payment, dict) else obj)
+            except Exception:
+                pass
+    # Always 200 so YooKassa stops retrying on business-level no-ops
+    return Response(status_code=200)
+
+
+@app.get("/api/billing/sync-payment")
+async def sync_payment_status(request: Request, payment_id: str = "", db: Session = Depends(get_db)):
+    """Return-URL helper: re-check payment status if webhook is delayed."""
+    session_user = get_session_username(request)
+    if not session_user:
+        return JSONResponse({"ok": False, "error": "LoginRequired"}, status_code=401)
+    pid = (payment_id or "").strip()
+    if not pid:
+        # latest pending for user
+        row = (
+            db.query(YooPaymentDB)
+            .filter(YooPaymentDB.username == session_user)
+            .order_by(YooPaymentDB.created_at.desc())
+            .first()
+        )
+        pid = row.id if row else ""
+    if not pid:
+        return JSONResponse({"ok": False, "error": "NoPayment"})
+    row = db.query(YooPaymentDB).filter(YooPaymentDB.id == pid).first()
+    if row and row.username != session_user:
+        return JSONResponse({"ok": False, "error": "Forbidden"}, status_code=403)
+    if not yookassa_configured():
+        return JSONResponse({"ok": False, "error": "PaymentsUnavailable"}, status_code=503)
+    try:
+        payment = _yookassa_request("GET", f"/payments/{pid}")
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "YooKassaError", "detail": str(e)[:200]}, status_code=502)
+    applied = False
+    if str(payment.get("status") or "") == "succeeded":
+        applied = _apply_succeeded_yoo_payment(db, payment)
+    u = db.query(UserDB).filter(UserDB.username == session_user).first()
+    plan = sync_user_plan_effective(u, db) if u else "free"
+    return JSONResponse(
+        {
+            "ok": True,
+            "payment_id": pid,
+            "status": payment.get("status"),
+            "applied": applied,
+            "plan": plan,
+            "plan_expires_at": (u.plan_expires_at if u else "") or "",
+        }
     )
 
 # ── Friends ──
@@ -4264,6 +4535,24 @@ async def account_settings(request: Request, db: Session = Depends(get_db)):
     plan = sync_user_plan_effective(u, db)
     used = _user_storage_bytes(session_user, db)
     limit = storage_limit_bytes(plan)
+    # If user returned from YooKassa, try to sync latest payment
+    paid_flag = (request.query_params.get("paid") or "").strip()
+    if paid_flag in ("1", "true", "yes") and yookassa_configured():
+        try:
+            row = (
+                db.query(YooPaymentDB)
+                .filter(YooPaymentDB.username == session_user)
+                .order_by(YooPaymentDB.created_at.desc())
+                .first()
+            )
+            if row and (row.status or "") != "succeeded":
+                payment = _yookassa_request("GET", f"/payments/{row.id}")
+                if str(payment.get("status") or "") == "succeeded":
+                    _apply_succeeded_yoo_payment(db, payment)
+                    plan = sync_user_plan_effective(u, db)
+                    limit = storage_limit_bytes(plan)
+        except Exception:
+            pass
     return templates.TemplateResponse(
         request,
         "account.html",
@@ -4282,6 +4571,9 @@ async def account_settings(request: Request, db: Session = Depends(get_db)):
             "can_change_password": bool((u.password or "").strip()) and (u.auth_provider or "password") != "yandex",
             "msg": request.query_params.get("msg", ""),
             "error": request.query_params.get("error", ""),
+            "paid": paid_flag,
+            "yookassa_ready": yookassa_configured(),
+            "pro_price": PRO_PRICE_RUB.replace(".00", ""),
         },
     )
 

@@ -118,7 +118,11 @@
             </li>
             {% endfor %}
         </ul>
-        {% if current_plan == p.id %}
+        {% if p.id == 'pro' %}
+        <button type="button" class="pricing-cta {% if p.highlight %}primary{% else %}ghost{% endif %}" id="payProBtn" onclick="payPro()">
+            {{ p.cta }}
+        </button>
+        {% elif current_plan == p.id %}
         <button type="button" class="pricing-cta ghost" disabled>{{ p.cta }}</button>
         {% else %}
         <button type="button" class="pricing-cta {% if p.highlight %}primary{% else %}ghost{% endif %}" onclick="requestPlan('{{ p.id }}', '{{ p.name }}')">
@@ -130,22 +134,51 @@
 </div>
 
 <div class="mt-10 text-center text-sm" style="color: var(--text-muted);">
-    Вопросы по тарифам - напишите на <a href="mailto:anticus.tech@internet.ru" style="color: var(--primary);">anticus.tech@internet.ru</a>
+    Оплата Pro — через ЮKassa. Вопросы: <a href="mailto:anticus.tech@internet.ru" style="color: var(--primary);">anticus.tech@internet.ru</a>
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
+    const BASE_PATH = '{{ base_path }}';
+    const LOGGED_IN = {{ 'true' if logged_in else 'false' }};
+    const YOOKASSA_READY = {{ 'true' if yookassa_ready else 'false' }};
+
     function requestPlan(planId, planName) {
         if (planId === 'corp') {
-            window.location.href = '{{ base_path }}/#ceny';
+            window.location.href = BASE_PATH + '/#ceny';
             return;
         }
         if (planId === 'free') {
-            window.location.href = '{{ base_path }}/login?mode=register';
+            window.location.href = LOGGED_IN ? (BASE_PATH + '/dashboard') : (BASE_PATH + '/login?mode=register');
             return;
         }
-        alert(`Тариф «${planName}» - 319 ₽/мес.\nОплата подписки скоро будет доступна. Сейчас можно пользоваться на Free.`);
+    }
+
+    async function payPro() {
+        if (!LOGGED_IN) {
+            window.location.href = BASE_PATH + '/login?mode=register&plan=pro&next=/pricing';
+            return;
+        }
+        if (!YOOKASSA_READY) {
+            alert('Оплата временно недоступна. Напишите на anticus.tech@internet.ru');
+            return;
+        }
+        const btn = document.getElementById('payProBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Создаём платёж…'; }
+        try {
+            const resp = await fetch(BASE_PATH + '/api/billing/create-pro-payment', { method: 'POST' });
+            const data = await resp.json();
+            if (!resp.ok || !data.ok || !data.confirmation_url) {
+                alert(data.detail || data.error || 'Не удалось создать платёж');
+                if (btn) { btn.disabled = false; btn.textContent = 'Оплатить 319 ₽'; }
+                return;
+            }
+            window.location.href = data.confirmation_url;
+        } catch (e) {
+            alert('Ошибка сети');
+            if (btn) { btn.disabled = false; btn.textContent = 'Оплатить 319 ₽'; }
+        }
     }
 </script>
 {% endblock %}
