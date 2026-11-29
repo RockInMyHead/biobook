@@ -218,6 +218,58 @@ class AuditRegressions(unittest.TestCase):
             self.assertEqual(200, share("publish", "lab:pendulum", snapshot=snapshot).status_code)
             self.assertEqual({"visible": False}, share("discovery", "lab:pendulum").json())
 
+    def test_mobile_share_photos_follow_the_published_copy(self):
+        from bs4 import BeautifulSoup
+
+        client = self.request()
+        api = self.prefix + "/api/mobile/shares"
+        picture = io.BytesIO()
+        Image.new("RGB", (120, 240), "orange").save(picture, format="PNG")
+        encoded = base64.b64encode(picture.getvalue()).decode("ascii")
+        note = {"title": "Наблюдения", "text": "", "code": ""}
+        snapshot = {"title": "Маятник", "date": "", "description": "", "sections": [note]}
+        photo = {"name": "Схема <рисунок>.png", "type": "image/png", "data": encoded}
+        displayed = {**snapshot, "sections": [{**note, "photos": [photo]}]}
+        with mock.patch.dict(os.environ, {"MOBILE_SHARE_SERVICE_KEY": "test-share-photos-key"}):
+            def share(action, scope="lab:photo-stage-test:stage:0", **fields):
+                return client.post(api, headers={"Authorization": "Bearer test-share-photos-key"}, json={
+                    "installation": "b" * 32, "action": action, "scope": scope, "withPhotoCount": True, **fields,
+                })
+
+            first = share("publish", snapshot=snapshot).json()
+            self.assertEqual(0, first["photoCount"])
+            published = f"{self.prefix}/mobile/s/{first['token']}"
+            self.assertIsNone(BeautifulSoup(client.get(published).text, "html.parser").find("img"))
+
+            result = share("publish", snapshot=displayed).json()
+            self.assertEqual({"token": first["token"], "photoCount": 1}, result)
+            self.assertEqual(result, share("read").json())
+            page = client.get(published)
+            image = BeautifulSoup(page.text, "html.parser").find("img")
+            self.assertEqual(photo["name"], image["alt"])
+            self.assertIn("img-src 'self'", page.headers["content-security-policy"])
+            self.assertFalse(self.m._should_track_service_visit(image["src"].removeprefix(self.prefix), "GET"))
+            response = client.get(image["src"])
+            self.assertEqual(200, response.status_code)
+            self.assertEqual("image/jpeg", response.headers["content-type"])
+            self.assertEqual("private, no-store", response.headers["cache-control"])
+            with Image.open(io.BytesIO(response.content)) as received:
+                self.assertEqual((120, 240), received.size)
+            other = share("publish", scope="lab:other-photo-stage-test", snapshot=snapshot).json()["token"]
+            self.assertEqual(404, client.get(image["src"].replace(first["token"], other, 1)).status_code)
+
+            invalid = {**snapshot, "sections": [{**note, "photos": [{**photo, "data": "not-valid-base64"}]}]}
+            self.assertEqual(422, share("publish", snapshot=invalid).status_code)
+            self.assertEqual(200, client.get(image["src"]).status_code)
+            self.assertEqual(first, share("publish", snapshot=snapshot).json())
+            self.assertEqual(404, client.get(image["src"]).status_code)
+            self.assertEqual(result, share("publish", snapshot=displayed).json())
+
+            new_image = BeautifulSoup(client.get(published).text, "html.parser").find("img")["src"]
+            self.assertEqual({"token": None, "photoCount": 0}, share("revoke").json())
+            self.assertEqual(404, client.get(published).status_code)
+            self.assertEqual(404, client.get(new_image).status_code)
+
     def test_telegram_journal_records_delivery_failure_without_payload_or_secrets(self):
         token = "123456789:dummy-token-for-test"
         proxy = "http://tester:dummy-proxy-secret@proxy.example"

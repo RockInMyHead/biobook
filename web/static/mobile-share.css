@@ -37,4 +37,15 @@ pre {
     background: #101318;
 }
 
+figure { margin: .9rem 0 0; }
+figure img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    max-height: 42rem;
+    object-fit: contain;
+    border-radius: .5rem;
+}
+figcaption { margin-top: .35rem; color: #a5b2c4; font-size: .875rem; }
+
 ::selection { color: #101318; background: #79d4f8; }

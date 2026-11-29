@@ -635,6 +635,14 @@ class MobileShareDB(Base):
     snapshot = Column(JSON, nullable=False)
 
 
+class MobileSharePhotoDB(Base):
+    __tablename__ = "mobile_share_photos"
+
+    key = Column(String(32), primary_key=True)
+    scope_key = Column(String(64), ForeignKey("mobile_shares.scope_key"), nullable=False, index=True)
+    data = Column(LargeBinary, nullable=False)
+
+
 class MobileShareProfileDB(Base):
     __tablename__ = "mobile_share_profiles"
 
@@ -1879,7 +1887,7 @@ def _is_bot_user_agent(ua: str) -> bool:
 def _should_track_service_visit(inner_path: str, method: str) -> bool:
     if method.upper() != "GET":
         return False
-    if inner_path.startswith(("/api/", "/mobile/report/")):
+    if inner_path.startswith(("/api/", "/mobile/report/", "/mobile/s/")):
         return False
     if inner_path.startswith("/static"):
         return False
@@ -6134,7 +6142,7 @@ _MOBILE_REPORT_PHOTO_BYTES = 16 * 1024 * 1024
 _MOBILE_REPORT_BODY_LIMIT = 24 * 1024 * 1024
 
 
-def _mobile_report_photo(raw: bytes, media_type: str) -> str:
+def _normalize_mobile_photo(raw: bytes, media_type: str) -> bytes:
     from PIL import Image as PILImage, ImageOps
 
     supported = ("JPEG", "PNG", "WEBP")
@@ -6157,7 +6165,35 @@ def _mobile_report_photo(raw: bytes, media_type: str) -> str:
             background.save(normalized, format="JPEG", quality=89)
     except (OSError, ValueError, PILImage.DecompressionBombError):
         raise HTTPException(422, "Не удалось прочитать одно из фото.") from None
-    return base64.b64encode(normalized.getvalue()).decode("ascii")
+    return normalized.getvalue()
+
+
+def _decode_mobile_photos(value, count, size):
+    if not isinstance(value, list):
+        raise HTTPException(422, "Некорректный список фото.")
+    count += len(value)
+    if count > _MOBILE_REPORT_PHOTO_COUNT:
+        raise HTTPException(413, "Можно добавить до 32 фото.")
+    photos = []
+    for photo in value:
+        if not isinstance(photo, dict):
+            raise HTTPException(422, "Некорректное фото.")
+        filename, image_type, encoded = (photo.get(key) for key in ("name", "type", "data"))
+        if (
+            not isinstance(filename, str) or _MOBILE_SHARE_INVALID_TEXT.search(filename)
+            or image_type not in ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+            or not isinstance(encoded, str) or not encoded
+        ):
+            raise HTTPException(422, "Некорректное фото.")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            raise HTTPException(422, "Некорректное фото.") from None
+        size += len(raw)
+        if size > _MOBILE_REPORT_PHOTO_BYTES:
+            raise HTTPException(413, "Общий размер фото превышает 16 МБ.")
+        photos.append((filename[:180], _normalize_mobile_photo(raw, image_type)))
+    return photos, count, size
 
 
 def _render_mobile_report(payload, allow_photos=False):
@@ -6200,31 +6236,11 @@ def _render_mobile_report(payload, allow_photos=False):
             raise HTTPException(413, "Сократите отчёт до 35 000 символов.")
         blocks.append(f"<h2>{_html.escape(heading)}</h2>")
         blocks.extend(f"<p>{_html.escape(line)}</p>" for line in text.splitlines() if line.strip())
-        photos = section.get("photos", []) if allow_photos else []
-        if not isinstance(photos, list):
-            raise HTTPException(422, "Некорректный список фото.")
-        photo_count += len(photos)
-        if photo_count > _MOBILE_REPORT_PHOTO_COUNT:
-            raise HTTPException(413, "В одном отчёте может быть до 32 фото.")
-        for photo in photos:
-            if not isinstance(photo, dict):
-                raise HTTPException(422, "Некорректное фото.")
-            filename, media_type, encoded = (photo.get(key) for key in ("name", "type", "data"))
-            if (
-                not isinstance(filename, str) or invalid_characters.search(filename)
-                or media_type not in ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
-                or not isinstance(encoded, str) or not encoded
-            ):
-                raise HTTPException(422, "Некорректное фото.")
-            try:
-                raw = base64.b64decode(encoded, validate=True)
-            except (ValueError, binascii.Error):
-                raise HTTPException(422, "Некорректное фото.") from None
-            photo_size += len(raw)
-            if photo_size > _MOBILE_REPORT_PHOTO_BYTES:
-                raise HTTPException(413, "Общий размер фото в отчёте превышает 16 МБ.")
-            normalized = _mobile_report_photo(raw, media_type)
-            blocks.append(f"<p>{_html.escape(filename[:180])}</p><img src=\"data:image/jpeg;base64,{normalized}\">")
+        if allow_photos:
+            photos, photo_count, photo_size = _decode_mobile_photos(section.get("photos", []), photo_count, photo_size)
+            for filename, data in photos:
+                encoded = base64.b64encode(data).decode("ascii")
+                blocks.append(f"<p>{_html.escape(filename)}</p><img src=\"data:image/jpeg;base64,{encoded}\">")
 
     build, media_type = formats[extension]
     meta = {"title": title.strip(), "author": "", "experiment": "", "date": date, "html": "".join(blocks), "media": set()}
@@ -6322,7 +6338,7 @@ _MOBILE_SHARE_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "X-Robots-Tag": "noindex, nofollow, noarchive",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 }
 _MOBILE_SHARE_INVALID_TEXT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 _MOBILE_SHARE_INSTALLATION = re.compile(r"[0-9a-f]{32}")
@@ -6392,6 +6408,9 @@ def _mobile_share_snapshot(value):
         raise HTTPException(422, "В записи есть неподдерживаемые символы.")
     result = {"title": title.strip(), "date": date, "description": description, "sections": []}
     size = len(title) + len(date) + len(description)
+    photo_count = 0
+    photo_size = 0
+    uploads = []
     for section in sections:
         if not isinstance(section, dict):
             raise HTTPException(422, "Некорректный раздел.")
@@ -6401,10 +6420,20 @@ def _mobile_share_snapshot(value):
         if any(_MOBILE_SHARE_INVALID_TEXT.search(field) for field in (heading, text, code)):
             raise HTTPException(422, "В записи есть неподдерживаемые символы.")
         size += len(heading) + len(text) + len(code)
-        result["sections"].append({"title": heading, "text": text, "code": code})
+        if size > 35_000:
+            raise HTTPException(413, "Сократите запись до 35 000 символов.")
+        item = {"title": heading, "text": text, "code": code}
+        result["sections"].append(item)
+        photos, photo_count, photo_size = _decode_mobile_photos(section.get("photos", []), photo_count, photo_size)
+        if photos:
+            item["photos"] = []
+            for filename, contents in photos:
+                key = secrets.token_urlsafe(24)
+                item["photos"].append({"key": key, "name": filename})
+                uploads.append((key, contents))
     if size > 35_000:
         raise HTTPException(413, "Сократите запись до 35 000 символов.")
-    return result
+    return result, uploads
 
 
 @app.post("/api/mobile/shares", include_in_schema=False)
@@ -6412,7 +6441,7 @@ async def manage_mobile_share(request: Request, db: Session = Depends(get_db)):
     _require_mobile_service(request)
     if request.headers.get("content-type", "").partition(";")[0].lower() != "application/json":
         raise HTTPException(415, "Ожидается JSON.")
-    body = await _mobile_request_body(request, 256 * 1024, "Запись слишком большая.")
+    body = await _mobile_request_body(request, _MOBILE_REPORT_BODY_LIMIT, "Запись слишком большая.")
     try:
         payload = json.loads(body)
     except (ValueError, RecursionError):
@@ -6459,25 +6488,35 @@ async def manage_mobile_share(request: Request, db: Session = Depends(get_db)):
             db.commit()
         return JSONResponse({"visible": db.get(MobileShareDiscoveryDB, scope_key) is not None}, headers=headers)
     token = None
+    photo_count = 0
     if action == "read":
         row = db.get(MobileShareDB, scope_key)
         token = row.token if row else None
+        if row and payload.get("withPhotoCount") is True:
+            photo_count = sum(len(item.get("photos", [])) for item in row.snapshot["sections"])
     elif action == "revoke":
+        db.query(MobileSharePhotoDB).filter_by(scope_key=scope_key).delete()
         db.query(MobileShareDiscoveryDB).filter_by(scope_key=scope_key).delete()
         db.query(MobileShareProfileDB).filter_by(scope_key=scope_key).delete()
         db.query(MobileShareDB).filter_by(scope_key=scope_key).delete()
         db.commit()
     else:
-        snapshot = _mobile_share_snapshot(payload.get("snapshot"))
+        snapshot, uploads = await run_in_threadpool(_mobile_share_snapshot, payload.get("snapshot"))
         insert = sqlite_insert(MobileShareDB).values(scope_key=scope_key, token=secrets.token_urlsafe(24), snapshot=snapshot)
         upsert = insert.on_conflict_do_update(index_elements=["scope_key"], set_={"snapshot": snapshot})
         token = db.execute(upsert.returning(MobileShareDB.token)).scalar_one()
+        db.query(MobileSharePhotoDB).filter_by(scope_key=scope_key).delete()
+        db.add_all(MobileSharePhotoDB(key=key, scope_key=scope_key, data=data) for key, data in uploads)
+        photo_count = len(uploads)
     if token and full_experiment:
         profile_row = sqlite_insert(MobileShareProfileDB).values(scope_key=scope_key, owner_key=owner_key)
         db.execute(profile_row.on_conflict_do_nothing(index_elements=["scope_key"]))
     if action == "publish" or (token and full_experiment):
         db.commit()
-    return JSONResponse({"token": token}, headers=headers)
+    result = {"token": token}
+    if payload.get("withPhotoCount") is True:
+        result["photoCount"] = photo_count
+    return JSONResponse(result, headers=headers)
 
 
 @app.get("/mobile/s/{token}", response_class=HTMLResponse, include_in_schema=False)
@@ -6486,9 +6525,20 @@ def view_mobile_share(token: str, request: Request, db: Session = Depends(get_db
     if _MOBILE_SHARE_TOKEN.fullmatch(token):
         row = db.query(MobileShareDB).filter_by(token=token).first()
     return templates.TemplateResponse(
-        request, "mobile_share.html", {"base_path": BASE_PATH, "snapshot": row.snapshot if row else None},
+        request, "mobile_share.html", {"base_path": BASE_PATH, "snapshot": row.snapshot if row else None, "token": token},
         status_code=200 if row else 404, headers=_MOBILE_SHARE_HEADERS,
     )
+
+
+@app.get("/mobile/s/{token}/image/{photo_key}", include_in_schema=False)
+def view_mobile_share_photo(token: str, photo_key: str, db: Session = Depends(get_db)):
+    if _MOBILE_SHARE_TOKEN.fullmatch(token) and _MOBILE_SHARE_TOKEN.fullmatch(photo_key):
+        photo = db.query(MobileSharePhotoDB).join(MobileShareDB).filter(
+            MobileShareDB.token == token, MobileSharePhotoDB.key == photo_key,
+        ).first()
+        if photo:
+            return Response(photo.data, media_type="image/jpeg", headers=_MOBILE_SHARE_HEADERS)
+    return Response(status_code=404, headers=_MOBILE_SHARE_HEADERS)
 
 
 @app.get("/api/node/export_docx")

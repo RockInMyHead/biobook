@@ -20,7 +20,13 @@
             {% if section.title and section.title != snapshot.title %}<h2>{{ section.title }}</h2>{% endif %}
             {% if section.text %}<p>{{ section.text }}</p>{% endif %}
             {% if section.code %}<pre><code>{{ section.code }}</code></pre>{% endif %}
-            {% if not section.text and not section.code %}<p class="empty">Пустая запись</p>{% endif %}
+            {% for photo in section.photos %}
+            <figure>
+                <img src="{{ base_path }}/mobile/s/{{ token }}/image/{{ photo.key }}" alt="{{ photo.name or 'Изображение записи' }}" loading="lazy">
+                {% if photo.name %}<figcaption>{{ photo.name }}</figcaption>{% endif %}
+            </figure>
+            {% endfor %}
+            {% if not section.text and not section.code and not section.photos %}<p class="empty">Пустая запись</p>{% endif %}
         </section>
         {% endfor %}
     {% else %}
