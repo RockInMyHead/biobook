@@ -26,7 +26,6 @@ lmfit
 beautifulsoup4
 biopython
 Pillow
-pillow-heif
 opencv-python
 sympy
 tqdm

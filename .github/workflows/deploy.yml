@@ -75,14 +75,6 @@ jobs:
             -e "ssh -F $HOME/.ssh/config" \
             web/ lj-prod:/tmp/biobook-web-release/
 
-      - name: Configure mobile service key
-        env:
-          MOBILE_SHARE_SERVICE_KEY: ${{ secrets.MOBILE_SHARE_SERVICE_KEY }}
-        run: |
-          set -euo pipefail
-          test -n "$MOBILE_SHARE_SERVICE_KEY"
-          printf '%s' "$MOBILE_SHARE_SERVICE_KEY" | ssh lj-prod "sudo python3 -c 'import os,pathlib,sys; value=sys.stdin.read().strip(); assert len(value)>=32 and value.isascii() and not any(c.isspace() for c in value); p=pathlib.Path(\"/etc/biobook.env\"); lines=p.read_text().splitlines() if p.exists() else []; lines=[s for s in lines if not s.startswith(\"MOBILE_SHARE_SERVICE_KEY=\")]; p.write_text(\"\\n\".join(lines+[\"MOBILE_SHARE_SERVICE_KEY=\"+value])+\"\\n\"); os.chmod(p,0o600)'"
-
       - name: Install & restart biobook
         env:
           GIT_SHA: ${{ github.sha }}
@@ -94,19 +86,6 @@ jobs:
           DST=/opt/bio-notebook/web
           test -d "$SRC"
           test -d "$DST"
-
-          # Install the new mobile report dependencies in the service's interpreter.
-          EXEC_START=$(systemctl show biobook --property=ExecStart --value)
-          PYTHON=$(printf '%s' "$EXEC_START" | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
-          case "$PYTHON" in
-            */uvicorn) PYTHON="${PYTHON%/*}/python" ;;
-          esac
-          test -x "$PYTHON"
-          sudo "$PYTHON" -m pip install python-docx python-pptx reportlab pillow-heif
-
-          # Keep a code backup without copying or changing runtime data.
-          BACKUP="/opt/bio-notebook/web-before-${GIT_SHA}.tar.gz"
-          sudo tar --exclude='web/data' --exclude='*/__pycache__' -czf "$BACKUP" -C /opt/bio-notebook web
 
           # Keep runtime data & local secrets-ish files that must not vanish
           sudo mkdir -p "$DST/data" "$DST/data/uploads"
