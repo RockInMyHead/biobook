@@ -27,5 +27,19 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual("mine", pol.resolve("all", is_admin=False))
 
 
+    def test_kernel_scrubbed_env_exposes_site_packages(self):
+        import sysconfig
+        from pathlib import Path
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import app as m
+
+        env = m._kernel_scrubbed_env("/work")
+        purelib = sysconfig.get_path("purelib")
+        self.assertTrue(env.get("PYTHONPATH"))
+        if purelib:
+            self.assertIn(purelib, env["PYTHONPATH"].split(":"))
+
+
 if __name__ == "__main__":
     unittest.main()

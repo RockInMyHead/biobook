@@ -7075,8 +7075,22 @@ def _kernel_output_dir(username: str, exp_id: str) -> str:
     return path
 
 
+def _kernel_python_executable() -> str:
+    return os.path.realpath(sys.executable)
+
+
+def _kernel_site_packages_paths() -> list[str]:
+    seen: set[str] = set()
+    paths: list[str] = []
+    for name in ("purelib", "platlib"):
+        path = (sysconfig.get_path(name) or "").strip()
+        if path and path not in seen and os.path.isdir(path):
+            seen.add(path)
+            paths.append(path)
+    return paths
+
+
 def _kernel_scrubbed_env(out_dir: str) -> dict[str, str]:
-    """Minimal env for user code — no API secrets / tokens / proxies."""
     path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
     env = {
         "PATH": path,
@@ -7092,8 +7106,14 @@ def _kernel_scrubbed_env(out_dir: str) -> dict[str, str]:
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
     }
-    venv_python = sys.executable
-    env["VIRTUAL_ENV"] = os.path.dirname(os.path.dirname(venv_python))
+    site_paths = _kernel_site_packages_paths()
+    if site_paths:
+        env["PYTHONPATH"] = os.pathsep.join(site_paths)
+    venv_root = os.environ.get("VIRTUAL_ENV", "").strip()
+    if venv_root:
+        env["VIRTUAL_ENV"] = venv_root
+    else:
+        env["VIRTUAL_ENV"] = os.path.dirname(os.path.dirname(_kernel_python_executable()))
     # Defense in depth: never forward known secret keys even if env merge changes later
     for k in _KERNEL_SECRET_ENV_KEYS:
         env.pop(k, None)
@@ -7134,25 +7154,31 @@ def _kernel_sandbox_command(out_dir: str) -> list[str] | None:
         return None
     cmd = [sandbox, "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-    runtime_paths = {sys.executable, os.path.realpath(sys.executable)}
-    runtime_paths.update(path for name in ("stdlib", "platstdlib", "purelib", "platlib")
-                         if (path := sysconfig.get_path(name)))
+    python_bin = _kernel_python_executable()
+    runtime_paths = {python_bin, os.path.dirname(python_bin)}
+    for name in ("stdlib", "platstdlib", "purelib", "platlib"):
+        path = (sysconfig.get_path(name) or "").strip()
+        if path:
+            runtime_paths.add(path)
+    runtime_paths.update(_kernel_site_packages_paths())
     library_dir = sysconfig.get_config_var("LIBDIR")
     python_library = sysconfig.get_config_var("LDLIBRARY")
     if library_dir and python_library:
         library = os.path.join(library_dir, python_library)
-        runtime_paths.update((library, os.path.realpath(library)))
+        if os.path.exists(library):
+            runtime_paths.add(os.path.realpath(library))
+        if os.path.isdir(library_dir):
+            runtime_paths.add(library_dir)
     multiarch = sysconfig.get_config_var("MULTIARCH")
     if multiarch:
         runtime_paths.update(f"{base}/{multiarch}" for base in ("/usr/lib", "/lib"))
     runtime_paths.update(("/lib64", "/usr/lib64", "/etc/ld.so.cache", "/etc/fonts", "/usr/share/fonts"))
-    # Mount runtime files individually. The source tree, databases and host network stay outside.
     for path in sorted(runtime_paths, key=lambda name: (name.count("/"), name)):
         if path and os.path.exists(path):
             cmd.extend(("--ro-bind", path, path))
     return [*cmd, "--ro-bind", _KERNEL_WORKER, "/runner.py",
             "--bind", os.path.abspath(out_dir), "/work", "--chdir", "/work",
-            "--", sys.executable, "/runner.py"]
+            "--", python_bin, "/runner.py"]
 
 
 def _run_kernel_subprocess(code: str, out_dir: str, meta: dict) -> tuple[str, bool]:
