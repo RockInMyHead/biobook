@@ -56,6 +56,12 @@ COOKIE_SECURE=true
 LEGACY_HOSTS=bionotebook.ru,www.bionotebook.ru,www.labjournal.tech
 ```
 
+## Мобильный SciLog
+
+- Установите зависимости из `web/requirements.txt` в окружение службы `biobook`. Для отчётов нужны `python-docx`, `python-pptx` и `reportlab`, для снимков HEIC — `pillow-heif`.
+- Задайте один и тот же случайный `MOBILE_SHARE_SERVICE_KEY` в закрытом файле `/etc/biobook.env` и в настройках ключей проекта SciLog на LeCodes. `MOBILE_SHARE_SITE` в LeCodes можно указать для отдельного стенда. По умолчанию приложение обращается к `https://labjournal.tech`.
+- После перезапуска проверьте из SciLog краткий тестовый отчёт и отзыв ссылки на пробный эксперимент. Сервер принимает запросы приложения через `/api/mobile/reports` и `/api/mobile/shares`.
+
 ## Яндекс ID (OAuth)
 
 1. Создайте / обновите приложение: https://oauth.yandex.ru/client/new  

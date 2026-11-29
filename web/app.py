@@ -1,4 +1,5 @@
 import os
+import asyncio
 import uuid
 import json
 import time
@@ -28,8 +29,10 @@ from fastapi.responses import StreamingResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.concurrency import run_in_threadpool
 
-from sqlalchemy import create_engine, Column, String, Text, ForeignKey, JSON, DateTime, Integer, func, distinct
+from sqlalchemy import create_engine, Column, String, Text, ForeignKey, JSON, DateTime, Integer, LargeBinary, delete, func, distinct, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 def is_russian_email(email: str) -> bool:
     """Check if email domain is a Russian one."""
@@ -372,7 +375,13 @@ def path_is_public(path: str) -> bool:
         "/favicon.ico",
         "/yandex_bd93356772fa18fd.html",
         "/llms.txt",
+        "/mobile/export",
+        "/api/mobile/export",
+        "/api/mobile/reports",
+        "/api/mobile/shares",
     ):
+        return True
+    if path.startswith(("/mobile/s/", "/mobile/report/")):
         return True
     if path.startswith("/static"):
         return True
@@ -616,6 +625,37 @@ class DataCleanupDB(Base):
 class DataMigrationDB(Base):
     __tablename__ = "data_migrations"
     name = Column(String, primary_key=True)
+
+
+class MobileShareDB(Base):
+    __tablename__ = "mobile_shares"
+
+    scope_key = Column(String(64), primary_key=True)
+    token = Column(String(32), nullable=False, unique=True)
+    snapshot = Column(JSON, nullable=False)
+
+
+class MobileShareProfileDB(Base):
+    __tablename__ = "mobile_share_profiles"
+
+    scope_key = Column(String(64), ForeignKey("mobile_shares.scope_key"), primary_key=True)
+    owner_key = Column(String(64), nullable=False, index=True)
+
+
+class MobileShareDiscoveryDB(Base):
+    __tablename__ = "mobile_share_discovery"
+
+    scope_key = Column(String(64), ForeignKey("mobile_share_profiles.scope_key"), primary_key=True)
+
+
+class MobileReportDB(Base):
+    __tablename__ = "mobile_reports"
+
+    token_hash = Column(String(64), primary_key=True)
+    expires_at = Column(Integer, nullable=False, index=True)
+    media_type = Column(String, nullable=False)
+    filename = Column(String, nullable=False)
+    data = Column(LargeBinary, nullable=False)
 
 
 class ExperimentDB(Base):
@@ -1839,7 +1879,7 @@ def _is_bot_user_agent(ua: str) -> bool:
 def _should_track_service_visit(inner_path: str, method: str) -> bool:
     if method.upper() != "GET":
         return False
-    if inner_path.startswith("/api/"):
+    if inner_path.startswith(("/api/", "/mobile/report/")):
         return False
     if inner_path.startswith("/static"):
         return False
@@ -5761,6 +5801,16 @@ def _parse_html_export_blocks(html: str, allowed_media: set[str] | None = None) 
     return parser.blocks
 
 
+def _export_image_dimensions(path):
+    from PIL import Image as PILImage
+
+    with PILImage.open(path) as image:
+        dimensions = image.size
+    if isinstance(path, io.BytesIO):
+        path.seek(0)
+    return dimensions
+
+
 def _build_docx_bytes(meta: dict) -> bytes:
     from docx import Document  # type: ignore
     from docx.shared import Cm, Pt, RGBColor  # type: ignore
@@ -5800,7 +5850,8 @@ def _build_docx_bytes(meta: dict) -> bytes:
         elif kind == "img":
             path = block.get("path")
             try:
-                doc.add_picture(path, width=Cm(14))
+                width, height = _export_image_dimensions(path)
+                doc.add_picture(path, width=Cm(min(14, 19 * width / height)))
                 alt = (block.get("alt") or "").strip()
                 if alt:
                     cap = doc.add_paragraph(alt)
@@ -6003,12 +6054,15 @@ def _build_pptx_bytes(meta: dict) -> bytes:
                             cell.text_frame.paragraphs[0].font.size = Pt(13)
                     y += len(chunk) * 0.4 + 0.2
             elif item.get("type") == "img":
-                if y + 3.2 > 6.8:
-                    slide, y = new_slide(), 1.2
                 path = item.get("path")
                 try:
-                    slide.shapes.add_picture(path, Inches(0.8), Inches(y), width=Inches(8))
-                    y += 3.2
+                    width, height = _export_image_dimensions(path)
+                    scale = min(8 / width, 5.2 / height)
+                    if y + height * scale > 6.8:
+                        slide, y = new_slide(), 1.2
+                    slide.shapes.add_picture(path, Inches(0.8), Inches(y), width=Inches(width * scale),
+                                             height=Inches(height * scale))
+                    y += height * scale + 0.2
                 except Exception:
                     box = slide.shapes.add_textbox(Inches(0.6), Inches(y), Inches(12), Inches(0.4))
                     box.text_frame.text = f"[Изображение: {(os.path.basename(path) if isinstance(path, str) else 'встроенное фото')}]"
@@ -6028,6 +6082,413 @@ def _build_pptx_bytes(meta: dict) -> bytes:
 def _export_filename(prefix: str, node_id: str, ext: str) -> str:
     safe = re.sub(r"[^\w.-]+", "_", str(node_id))[:40]
     return f"{prefix}_{safe}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.{ext}"
+
+
+@app.api_route("/mobile/export", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+async def mobile_export_page(request: Request):
+    headers = {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Access-Control-Allow-Origin": "*",
+        "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    }
+    if request.method == "HEAD":
+        return Response(headers=headers, media_type="text/html")
+    return templates.TemplateResponse(
+        request, "mobile_export.html", {"base_path": BASE_PATH}, headers=headers,
+    )
+
+
+@app.post("/api/mobile/export", include_in_schema=False)
+async def mobile_export_document(request: Request):
+    if request.headers.get("content-type", "").partition(";")[0] != "application/x-www-form-urlencoded":
+        raise HTTPException(415, "Откройте экспорт из SciLog.")
+    body = await _mobile_request_body(request, 512 * 1024, "Запись слишком большая для экспорта.")
+    try:
+        raw = parse_qs(body.decode("ascii"), max_num_fields=1, strict_parsing=True)
+        payload = json.loads(raw["payload"][0])
+    except (KeyError, ValueError, TypeError, RecursionError):
+        raise HTTPException(400, "Не удалось прочитать запись.") from None
+    data, media_type, name = await run_in_threadpool(_render_mobile_report, payload)
+    return _mobile_report_response(data, media_type, name)
+
+
+async def _mobile_request_body(request, limit, error):
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise HTTPException(413, error)
+        body.extend(chunk)
+    return body
+
+
+def _require_mobile_service(request):
+    key = os.environ.get("MOBILE_SHARE_SERVICE_KEY", "")
+    offered = request.headers.get("authorization", "")
+    if not key or not hmac.compare_digest(offered.encode(), f"Bearer {key}".encode()):
+        raise HTTPException(404, "Сервис недоступен.")
+
+
+_MOBILE_REPORT_PHOTO_COUNT = 32
+_MOBILE_REPORT_PHOTO_BYTES = 16 * 1024 * 1024
+_MOBILE_REPORT_BODY_LIMIT = 24 * 1024 * 1024
+
+
+def _mobile_report_photo(raw: bytes, media_type: str) -> str:
+    from PIL import Image as PILImage, ImageOps
+
+    supported = ("JPEG", "PNG", "WEBP")
+    if media_type in ("image/heic", "image/heif"):
+        try:
+            from pillow_heif import register_heif_opener
+        except ImportError:
+            raise HTTPException(503, "Обработка HEIC пока недоступна.") from None
+        register_heif_opener(thumbnails=False, depth_images=False, aux_images=False)
+        supported = ("HEIF",)
+    try:
+        with PILImage.open(io.BytesIO(raw), formats=supported) as source:
+            if source.width * source.height > 25_000_000:
+                raise HTTPException(413, "Уменьшите разрешение фото и попробуйте снова.")
+            source.thumbnail((1800, 1800))
+            image = ImageOps.exif_transpose(source).convert("RGBA")
+            background = PILImage.new("RGB", image.size, "white")
+            background.paste(image, mask=image.getchannel("A"))
+            normalized = io.BytesIO()
+            background.save(normalized, format="JPEG", quality=89)
+    except (OSError, ValueError, PILImage.DecompressionBombError):
+        raise HTTPException(422, "Не удалось прочитать одно из фото.") from None
+    return base64.b64encode(normalized.getvalue()).decode("ascii")
+
+
+def _render_mobile_report(payload, allow_photos=False):
+    formats = {
+        "docx": (_build_docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "pdf": (_build_pdf_bytes, "application/pdf"),
+        "pptx": (_build_pptx_bytes, "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    }
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Не удалось прочитать запись.")
+    extension = payload.get("format")
+    title = payload.get("title")
+    sections = payload.get("sections")
+    date = payload.get("date", "")
+    if (
+        not isinstance(extension, str) or extension not in formats
+        or not isinstance(title, str) or not title.strip() or len(title) > 240
+        or not isinstance(sections, list) or not 1 <= len(sections) <= 60
+        or not isinstance(date, str) or len(date) > 80
+    ):
+        raise HTTPException(422, "Проверьте формат, название и содержание записи.")
+    invalid_characters = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+    if invalid_characters.search(title) or invalid_characters.search(date):
+        raise HTTPException(422, "В записи есть неподдерживаемые символы.")
+
+    blocks = []
+    character_count = 0
+    photo_count = 0
+    photo_size = 0
+    for section in sections:
+        if not isinstance(section, dict):
+            raise HTTPException(422, "Некорректный раздел отчёта.")
+        heading, text = section.get("title"), section.get("text")
+        if not isinstance(heading, str) or not isinstance(text, str) or len(heading) > 240:
+            raise HTTPException(422, "Некорректный раздел отчёта.")
+        if invalid_characters.search(heading) or invalid_characters.search(text):
+            raise HTTPException(422, "В записи есть неподдерживаемые символы.")
+        character_count += len(heading) + len(text)
+        if character_count > 35_000:
+            raise HTTPException(413, "Сократите отчёт до 35 000 символов.")
+        blocks.append(f"<h2>{_html.escape(heading)}</h2>")
+        blocks.extend(f"<p>{_html.escape(line)}</p>" for line in text.splitlines() if line.strip())
+        photos = section.get("photos", []) if allow_photos else []
+        if not isinstance(photos, list):
+            raise HTTPException(422, "Некорректный список фото.")
+        photo_count += len(photos)
+        if photo_count > _MOBILE_REPORT_PHOTO_COUNT:
+            raise HTTPException(413, "В одном отчёте может быть до 32 фото.")
+        for photo in photos:
+            if not isinstance(photo, dict):
+                raise HTTPException(422, "Некорректное фото.")
+            filename, media_type, encoded = (photo.get(key) for key in ("name", "type", "data"))
+            if (
+                not isinstance(filename, str) or invalid_characters.search(filename)
+                or media_type not in ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+                or not isinstance(encoded, str) or not encoded
+            ):
+                raise HTTPException(422, "Некорректное фото.")
+            try:
+                raw = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error):
+                raise HTTPException(422, "Некорректное фото.") from None
+            photo_size += len(raw)
+            if photo_size > _MOBILE_REPORT_PHOTO_BYTES:
+                raise HTTPException(413, "Общий размер фото в отчёте превышает 16 МБ.")
+            normalized = _mobile_report_photo(raw, media_type)
+            blocks.append(f"<p>{_html.escape(filename[:180])}</p><img src=\"data:image/jpeg;base64,{normalized}\">")
+
+    build, media_type = formats[extension]
+    meta = {"title": title.strip(), "author": "", "experiment": "", "date": date, "html": "".join(blocks), "media": set()}
+    data = build(meta)
+    name = re.sub(r'[\\/:*?"<>|]', "_", title.strip()[:100]).strip(". ") or "Отчёт"
+    return data, media_type, f"{name}.{extension}"
+
+
+_MOBILE_REPORT_TTL = 600
+_MOBILE_REPORT_HEADERS = {
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex, nofollow, noarchive",
+}
+
+
+def _mobile_report_response(data, media_type, name):
+    extension = name.rsplit(".", 1)[-1]
+    return Response(data, media_type=media_type, headers={
+        **_MOBILE_REPORT_HEADERS,
+        "Content-Disposition": f"attachment; filename=\"report.{extension}\"; filename*=UTF-8''{quote(name, safe='')}",
+    })
+
+
+@app.post("/api/mobile/reports", include_in_schema=False)
+async def prepare_mobile_report(request: Request, db: Session = Depends(get_db)):
+    _require_mobile_service(request)
+    if request.headers.get("content-type", "").partition(";")[0].lower() != "application/json":
+        raise HTTPException(415, "Ожидается JSON.")
+    body = await _mobile_request_body(request, _MOBILE_REPORT_BODY_LIMIT, "Запись слишком большая для экспорта.")
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "Не удалось прочитать запись.") from None
+    data, media_type, name = await run_in_threadpool(_render_mobile_report, payload, True)
+    now = int(time.time())
+    token = secrets.token_urlsafe(24)
+    db.add(MobileReportDB(token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                          expires_at=now + _MOBILE_REPORT_TTL, media_type=media_type, filename=name, data=data))
+    db.commit()
+    return JSONResponse({"token": token}, headers=_MOBILE_REPORT_HEADERS)
+
+
+@app.api_route("/mobile/report/{token}", methods=["GET", "HEAD"], include_in_schema=False)
+def download_mobile_report(token: str, request: Request, db: Session = Depends(get_db)):
+    if not _MOBILE_SHARE_TOKEN.fullmatch(token):
+        return Response(status_code=404, headers=_MOBILE_REPORT_HEADERS)
+    scope = (MobileReportDB.token_hash == hashlib.sha256(token.encode()).hexdigest(),
+             MobileReportDB.expires_at > int(time.time()))
+    if request.method == "HEAD" or getattr(request.state, "biobook_was_head", False):
+        row = db.query(MobileReportDB).filter(*scope).first()
+    else:
+        row = db.execute(delete(MobileReportDB).where(*scope)
+                         .returning(MobileReportDB.data, MobileReportDB.media_type, MobileReportDB.filename)).first()
+        db.commit()
+    if not row:
+        return Response(status_code=404, headers=_MOBILE_REPORT_HEADERS)
+    return _mobile_report_response(row.data, row.media_type, row.filename)
+
+
+def _purge_expired_mobile_reports():
+    with SessionLocal() as db:
+        db.query(MobileReportDB).filter(MobileReportDB.expires_at <= int(time.time())).delete()
+        db.commit()
+
+
+async def _mobile_report_cleanup_loop():
+    while True:
+        try:
+            await run_in_threadpool(_purge_expired_mobile_reports)
+        except Exception:
+            logging.getLogger(__name__).exception("Could not remove expired mobile reports")
+        await asyncio.sleep(60)
+
+
+@app.on_event("startup")
+async def _start_mobile_report_cleanup():
+    app.state.mobile_report_cleanup = asyncio.create_task(_mobile_report_cleanup_loop())
+
+
+@app.on_event("shutdown")
+async def _stop_mobile_report_cleanup():
+    task = getattr(app.state, "mobile_report_cleanup", None)
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+_MOBILE_SHARE_HEADERS = {
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex, nofollow, noarchive",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+}
+_MOBILE_SHARE_INVALID_TEXT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+_MOBILE_SHARE_INSTALLATION = re.compile(r"[0-9a-f]{32}")
+_MOBILE_SHARE_TOKEN = re.compile(r"[A-Za-z0-9_-]{32}")
+
+
+def _mobile_share_owner(installation):
+    return hashlib.sha256(installation.encode()).hexdigest()
+
+
+def _mobile_graph_catalog(payload, db):
+    installation = payload.get("installation")
+    scope = payload.get("scope")
+    cursor = payload.get("cursor")
+    if (
+        (installation is not None and (not isinstance(installation, str) or not _MOBILE_SHARE_INSTALLATION.fullmatch(installation)))
+        or (cursor is not None and (not isinstance(cursor, str) or not _MOBILE_SHARE_TOKEN.fullmatch(cursor)))
+        or scope not in ("contacts", "community")
+    ):
+        raise HTTPException(422, "Некорректные параметры графа.")
+    query = db.query(MobileShareDB).join(MobileShareProfileDB)
+    if scope == "contacts":
+        contacts = payload.get("contacts")
+        if not isinstance(contacts, list) or any(
+            not isinstance(contact, str) or not _MOBILE_SHARE_INSTALLATION.fullmatch(contact) for contact in contacts
+        ):
+            raise HTTPException(422, "Некорректные параметры графа.")
+        if not contacts:
+            return {"experiments": [], "next": None}
+        query = query.filter(MobileShareProfileDB.owner_key.in_({_mobile_share_owner(contact) for contact in contacts}))
+    else:
+        query = query.join(MobileShareDiscoveryDB, MobileShareDiscoveryDB.scope_key == MobileShareProfileDB.scope_key)
+    if installation:
+        query = query.filter(MobileShareProfileDB.owner_key != _mobile_share_owner(installation))
+    if cursor:
+        query = query.filter(MobileShareDB.token > cursor)
+    page_size = 24
+    rows = query.order_by(MobileShareDB.token).limit(page_size + 1).all()
+    experiments = [
+        {
+            "title": row.snapshot["title"],
+            "date": row.snapshot["date"],
+            "description": row.snapshot["description"][:600],
+            "headings": [section["title"] for section in row.snapshot["sections"][:20]],
+            "token": row.token,
+        }
+        for row in rows[:page_size]
+    ]
+    return {"experiments": experiments, "next": rows[page_size - 1].token if len(rows) > page_size else None}
+
+
+def _mobile_share_snapshot(value):
+    if not isinstance(value, dict):
+        raise HTTPException(422, "Некорректная запись.")
+    title = value.get("title")
+    date = value.get("date")
+    description = value.get("description")
+    sections = value.get("sections")
+    if (
+        not isinstance(title, str) or not title.strip() or len(title) > 240
+        or not isinstance(date, str) or len(date) > 80
+        or not isinstance(description, str)
+        or not isinstance(sections, list) or len(sections) > 59
+    ):
+        raise HTTPException(422, "Некорректная запись.")
+    if any(_MOBILE_SHARE_INVALID_TEXT.search(field) for field in (title, date, description)):
+        raise HTTPException(422, "В записи есть неподдерживаемые символы.")
+    result = {"title": title.strip(), "date": date, "description": description, "sections": []}
+    size = len(title) + len(date) + len(description)
+    for section in sections:
+        if not isinstance(section, dict):
+            raise HTTPException(422, "Некорректный раздел.")
+        heading, text, code = (section.get(field) for field in ("title", "text", "code"))
+        if not isinstance(heading, str) or len(heading) > 240 or not isinstance(text, str) or not isinstance(code, str):
+            raise HTTPException(422, "Некорректный раздел.")
+        if any(_MOBILE_SHARE_INVALID_TEXT.search(field) for field in (heading, text, code)):
+            raise HTTPException(422, "В записи есть неподдерживаемые символы.")
+        size += len(heading) + len(text) + len(code)
+        result["sections"].append({"title": heading, "text": text, "code": code})
+    if size > 35_000:
+        raise HTTPException(413, "Сократите запись до 35 000 символов.")
+    return result
+
+
+@app.post("/api/mobile/shares", include_in_schema=False)
+async def manage_mobile_share(request: Request, db: Session = Depends(get_db)):
+    _require_mobile_service(request)
+    if request.headers.get("content-type", "").partition(";")[0].lower() != "application/json":
+        raise HTTPException(415, "Ожидается JSON.")
+    body = await _mobile_request_body(request, 256 * 1024, "Запись слишком большая.")
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "Не удалось прочитать запись.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "Некорректные параметры.")
+    installation, scope, action = (payload.get(field) for field in ("installation", "scope", "action"))
+    headers = {"Cache-Control": "no-store"}
+    if action == "catalog":
+        return JSONResponse(_mobile_graph_catalog(payload, db), headers=headers)
+    if (
+        not isinstance(installation, str) or not _MOBILE_SHARE_INSTALLATION.fullmatch(installation)
+        or action not in ("read", "publish", "revoke", "list", "discovery")
+    ):
+        raise HTTPException(422, "Некорректные параметры.")
+
+    owner_key = _mobile_share_owner(installation)
+    if action == "list":
+        rows = db.query(MobileShareDB).join(MobileShareProfileDB).filter(MobileShareProfileDB.owner_key == owner_key).all()
+        experiments = [
+            {"title": row.snapshot["title"], "date": row.snapshot["date"], "token": row.token}
+            for row in rows
+        ]
+        experiments.sort(key=lambda experiment: (experiment["title"].casefold(), experiment["token"]))
+        return JSONResponse({"experiments": experiments}, headers=headers)
+    if not isinstance(scope, str) or not re.fullmatch(r"lab:[A-Za-z0-9_-]{1,100}(?::stage:[0-9]{1,3})?", scope):
+        raise HTTPException(422, "Некорректные параметры.")
+
+    scope_key = hashlib.sha256(f"{installation}:{scope}".encode()).hexdigest()
+    full_experiment = ":stage:" not in scope
+    if action == "discovery":
+        visible = payload.get("visible")
+        if not full_experiment or (visible is not None and not isinstance(visible, bool)):
+            raise HTTPException(422, "Некорректные параметры видимости.")
+        if visible is not None:
+            if visible:
+                existing = select(MobileShareProfileDB.scope_key).where(MobileShareProfileDB.scope_key == scope_key)
+                insert = sqlite_insert(MobileShareDiscoveryDB).from_select(["scope_key"], existing)
+                db.execute(insert.on_conflict_do_nothing(index_elements=["scope_key"]))
+                if db.get(MobileShareDiscoveryDB, scope_key) is None:
+                    raise HTTPException(404, "Публикация не найдена.")
+            else:
+                db.query(MobileShareDiscoveryDB).filter_by(scope_key=scope_key).delete()
+            db.commit()
+        return JSONResponse({"visible": db.get(MobileShareDiscoveryDB, scope_key) is not None}, headers=headers)
+    token = None
+    if action == "read":
+        row = db.get(MobileShareDB, scope_key)
+        token = row.token if row else None
+    elif action == "revoke":
+        db.query(MobileShareDiscoveryDB).filter_by(scope_key=scope_key).delete()
+        db.query(MobileShareProfileDB).filter_by(scope_key=scope_key).delete()
+        db.query(MobileShareDB).filter_by(scope_key=scope_key).delete()
+        db.commit()
+    else:
+        snapshot = _mobile_share_snapshot(payload.get("snapshot"))
+        insert = sqlite_insert(MobileShareDB).values(scope_key=scope_key, token=secrets.token_urlsafe(24), snapshot=snapshot)
+        upsert = insert.on_conflict_do_update(index_elements=["scope_key"], set_={"snapshot": snapshot})
+        token = db.execute(upsert.returning(MobileShareDB.token)).scalar_one()
+    if token and full_experiment:
+        profile_row = sqlite_insert(MobileShareProfileDB).values(scope_key=scope_key, owner_key=owner_key)
+        db.execute(profile_row.on_conflict_do_nothing(index_elements=["scope_key"]))
+    if action == "publish" or (token and full_experiment):
+        db.commit()
+    return JSONResponse({"token": token}, headers=headers)
+
+
+@app.get("/mobile/s/{token}", response_class=HTMLResponse, include_in_schema=False)
+def view_mobile_share(token: str, request: Request, db: Session = Depends(get_db)):
+    row = None
+    if _MOBILE_SHARE_TOKEN.fullmatch(token):
+        row = db.query(MobileShareDB).filter_by(token=token).first()
+    return templates.TemplateResponse(
+        request, "mobile_share.html", {"base_path": BASE_PATH, "snapshot": row.snapshot if row else None},
+        status_code=200 if row else 404, headers=_MOBILE_SHARE_HEADERS,
+    )
 
 
 @app.get("/api/node/export_docx")
@@ -7026,7 +7487,6 @@ async def clear_chat_history(request: Request, db: Session = Depends(get_db)):
     return JSONResponse({"ok": True})
 
 import sys
-import asyncio
 # Per-user kernel locks (execution moved to isolated subprocess — see kernel_worker.py)
 _kernel_exec_locks: dict[str, asyncio.Lock] = {}
 _KERNEL_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}

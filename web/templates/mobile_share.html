@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow, noarchive">
+    <title>{{ snapshot.title if snapshot else "Доступ закрыт" }} · SciLog</title>
+    <link rel="stylesheet" href="{{ base_path }}/static/mobile-share.css">
+</head>
+<body>
+    <main>
+    {% if snapshot %}
+        <header>
+            <h1>{{ snapshot.title }}</h1>
+            {% if snapshot.date %}<p class="date">{{ snapshot.date }}</p>{% endif %}
+            {% if snapshot.description %}<p>{{ snapshot.description }}</p>{% endif %}
+        </header>
+        {% for section in snapshot.sections %}
+        <section>
+            {% if section.title and section.title != snapshot.title %}<h2>{{ section.title }}</h2>{% endif %}
+            {% if section.text %}<p>{{ section.text }}</p>{% endif %}
+            {% if section.code %}<pre><code>{{ section.code }}</code></pre>{% endif %}
+            {% if not section.text and not section.code %}<p class="empty">Пустая запись</p>{% endif %}
+        </section>
+        {% endfor %}
+    {% else %}
+        <h1>Доступ закрыт</h1>
+        <p>Попросите автора прислать актуальную ссылку.</p>
+    {% endif %}
+    </main>
+</body>
+</html>
