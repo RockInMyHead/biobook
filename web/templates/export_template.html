@@ -16,18 +16,20 @@
     .et-shell {
         --et-page: #fffefb;
         --et-ink: #1a1a1a;
-        min-height: calc(100dvh - var(--app-navbar-height, 64px));
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
         background: var(--bg-page);
         background-image: var(--bg-radial);
         color: var(--text-main);
     }
 
     .et-bar {
-        display: flex;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
         align-items: center;
-        gap: 0.65rem;
-        flex-wrap: wrap;
-        padding: 0.65rem 1rem;
+        gap: 0.45rem 0.65rem;
+        padding: 0.4rem 0.75rem;
         border-bottom: 1px solid var(--glass-border);
         background: color-mix(in srgb, var(--nav-bg) 85%, transparent);
         backdrop-filter: blur(12px);
@@ -54,11 +56,10 @@
     .et-back:hover { color: var(--text-main); border-color: var(--glass-border-hover); }
 
     .et-title-wrap {
-        flex: 1 1 12rem;
         min-width: 0;
         display: flex;
         flex-direction: column;
-        gap: 0.15rem;
+        gap: 0.05rem;
     }
   .et-title-wrap label {
         font-size: 0.65rem;
@@ -69,7 +70,7 @@
     }
     .et-name {
         width: 100%;
-        max-width: 22rem;
+        max-width: none;
         border: none;
         border-bottom: 1px solid transparent;
         background: transparent;
@@ -109,9 +110,9 @@
     .et-actions {
         display: flex;
         align-items: center;
-        gap: 0.4rem;
-        margin-left: auto;
+        gap: 0.35rem;
         flex-wrap: wrap;
+        justify-content: flex-end;
     }
     .et-status {
         font-size: 0.72rem;
@@ -166,28 +167,33 @@
     .et-mobile-only { display: none; }
 
     .et-layout {
-        max-width: 1180px;
+        flex: 1;
+        width: 100%;
+        max-width: 1440px;
         margin: 0 auto;
-        padding: 0.85rem 1rem 2rem;
+        padding: 0.45rem 0.65rem 0.65rem;
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
-        gap: 1rem;
-        align-items: start;
+        grid-template-columns: minmax(200px, 252px) minmax(0, 1fr);
+        gap: 0.55rem;
+        align-items: stretch;
+        min-height: 0;
     }
 
     .et-side {
         display: flex;
         flex-direction: column;
-        gap: 1rem;
+        gap: 0.45rem;
         position: sticky;
-        top: calc(var(--app-navbar-height, 64px) + 56px);
+        top: calc(var(--app-navbar-height, 64px) + 48px);
+        max-height: calc(100dvh - var(--app-navbar-height, 64px) - 52px);
+        overflow: auto;
     }
 
     .et-card {
-        border-radius: 14px;
+        border-radius: 12px;
         border: 1px solid var(--glass-border);
         background: var(--glass-bg);
-        padding: 0.85rem 0.9rem;
+        padding: 0.55rem 0.65rem;
     }
     .et-card h2 {
         margin: 0 0 0.45rem;
@@ -199,9 +205,9 @@
         font-family: 'Space Grotesk', sans-serif;
     }
     .et-hint {
-        margin: 0 0 0.65rem;
-        font-size: 0.78rem;
-        line-height: 1.45;
+        margin: 0 0 0.4rem;
+        font-size: 0.72rem;
+        line-height: 1.35;
         color: var(--text-muted);
     }
 
@@ -217,14 +223,6 @@
     }
     .et-select:focus { border-color: color-mix(in srgb, var(--primary) 45%, var(--glass-border)); }
 
-    .et-steps {
-        margin: 0.75rem 0 0;
-        padding-left: 1.1rem;
-        font-size: 0.78rem;
-        line-height: 1.5;
-        color: var(--text-secondary);
-    }
-    .et-steps li { margin-bottom: 0.25rem; }
 
     .et-chips {
         display: flex;
@@ -268,8 +266,9 @@
     .et-main {
         display: flex;
         flex-direction: column;
-        gap: 0.55rem;
+        gap: 0.35rem;
         min-width: 0;
+        min-height: 0;
     }
 
     .et-format {
@@ -318,16 +317,20 @@
     }
 
     .et-preview {
-        border-radius: 14px;
+        flex: 1;
+        border-radius: 12px;
         border: 1px solid var(--glass-border);
-        background: color-mix(in srgb, var(--bg-section) 70%, transparent);
-        padding: 0.75rem;
+        background: color-mix(in srgb, var(--bg-section) 55%, transparent);
+        padding: 0.35rem 0.4rem;
         overflow: auto;
-        max-height: min(72vh, 780px);
+        min-height: 200px;
+        max-height: calc(100dvh - var(--app-navbar-height, 64px) - 7.25rem);
     }
     .et-preview-inner {
         display: flex;
         justify-content: center;
+        align-items: flex-start;
+        min-height: 0;
     }
     .et-page-scale {
         transform-origin: top center;
@@ -337,13 +340,13 @@
     .tpl-page {
         position: relative;
         width: 100%;
-        min-height: 240mm;
+        min-height: 0;
         box-sizing: border-box;
         background: var(--et-page);
         color: var(--et-ink);
         border-radius: 2px;
         border: 1px solid #e4dfd4;
-        padding: 18mm clamp(0.85rem, 6vw, 16mm) 20mm;
+        padding: 10mm clamp(0.65rem, 4vw, 12mm) 12mm;
         overflow-wrap: anywhere;
         font-family: Georgia, "Times New Roman", Times, serif;
         font-size: 11.5pt;
@@ -395,9 +398,10 @@
 
     .et-footnote {
         margin: 0;
-        text-align: center;
-        font-size: 0.7rem;
+        text-align: right;
+        font-size: 0.65rem;
         color: var(--text-muted);
+        line-height: 1.2;
     }
 
     .et-scrim {
@@ -459,6 +463,13 @@
     }
 
     @media (max-width: 900px) {
+        .et-bar {
+            grid-template-columns: auto 1fr auto;
+        }
+        .et-kind {
+            grid-column: 1 / -1;
+            justify-self: start;
+        }
         .et-layout {
             grid-template-columns: 1fr;
         }
@@ -480,8 +491,9 @@
         .et-shell.side-open .et-side { transform: translateX(0); }
         .et-mobile-only { display: inline-flex; }
         .et-side-foot .et-btn:not(.danger) { width: 100%; }
-        .et-preview { max-height: min(65vh, 640px); }
-        .tpl-page { min-height: 55vh; }
+        .et-preview {
+            max-height: calc(100dvh - var(--app-navbar-height, 64px) - 8.5rem);
+        }
     }
 </style>
 {% endblock %}
@@ -530,16 +542,11 @@
                     </option>
                     {% endfor %}
                 </select>
-                <ol class="et-steps">
-                    <li>Выберите поле слева</li>
-                    <li>Кликните в бланк — вставится метка</li>
-                    <li>Сохраните — используйте при экспорте</li>
-                </ol>
+                <p class="et-hint">Поле → клик в бланк → Сохранить. Подставляется при экспорте DOCX/PDF/PPTX.</p>
             </div>
 
             <div class="et-card">
                 <h2>Поля из журнала</h2>
-                <p class="et-hint">Нажмите поле, затем место в тексте бланка.</p>
                 <div class="et-chips" id="tplChips">
                     <button type="button" class="et-chip tpl-chip" data-field="title" data-label="Тема работы">Тема</button>
                     <button type="button" class="et-chip tpl-chip" data-field="student" data-label="Студент">Студент</button>
@@ -654,7 +661,7 @@
     const nameEl = document.getElementById('tplName');
     const modal = document.getElementById('tplNewModal');
     const newNameEl = document.getElementById('tplNewName');
-    let zoom = 0.85;
+    let zoom = 1;
     let dirty = false;
     let saveTimer;
     let pendingSave;
@@ -679,7 +686,9 @@
     const pageScale = document.getElementById('tplPageScale');
     function applyZoom() {
         pageScale.style.transform = 'scale(' + zoom + ')';
-        pageScale.style.marginBottom = ((1 - zoom) * page.offsetHeight * -0.35) + 'px';
+        const h = page.getBoundingClientRect().height;
+        pageScale.style.height = Math.max(1, Math.round(h * zoom)) + 'px';
+        pageScale.style.marginBottom = '0';
         document.getElementById('tplZoomLabel').textContent = Math.round(zoom * 100) + '%';
     }
     applyZoom();
