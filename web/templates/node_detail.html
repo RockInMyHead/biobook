@@ -977,12 +977,25 @@
         }
         .code-actions-right { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
         .cell-del-btn {
-            width: 30px; height: 30px; border-radius: 8px; cursor: pointer;
-            background: rgba(248,113,113,0.08); color: var(--nb-danger);
-            border: 1px solid rgba(248,113,113,0.22);
-            display: inline-flex; align-items: center; justify-content: center;
+            height: 30px;
+            padding: 0 0.65rem;
+            border-radius: 8px;
+            cursor: pointer;
+            background: transparent;
+            color: var(--nb-muted);
+            border: 1px solid var(--nb-border);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.72rem;
+            font-weight: 600;
+            font-family: 'Inter', system-ui, sans-serif;
         }
-        .cell-del-btn:hover { background: rgba(248,113,113,0.16); }
+        .cell-del-btn:hover {
+            color: var(--nb-danger);
+            border-color: rgba(248, 113, 113, 0.35);
+            background: rgba(248, 113, 113, 0.06);
+        }
         .run-btn {
             height: 30px; padding: 0 0.85rem; border-radius: 8px; cursor: pointer;
             display: inline-flex; align-items: center; gap: 0.35rem;
@@ -2700,7 +2713,7 @@
                         legacyDel.className = 'cell-del-btn';
                         legacyDel.removeAttribute('style');
                         legacyDel.title = 'Удалить ячейку';
-                        legacyDel.innerHTML = '<i data-lucide="trash-2" class="w-3.5 h-3.5"></i>';
+                        legacyDel.textContent = 'Удалить';
                     }
                     const deleteButton = actions.querySelector('.cell-del-btn');
                     if (deleteButton) deleteButton.disabled = !editable;
@@ -2831,9 +2844,7 @@
                         placeholder="Пишите Python-код здесь…"
                     ></textarea>
                     <div class="code-actions">
-                        <button type="button" class="cell-del-btn" title="Удалить ячейку">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                        </button>
+                        <button type="button" class="cell-del-btn" title="Удалить ячейку" aria-label="Удалить ячейку">Удалить</button>
                         <div class="code-actions-right">
                             <button type="button" class="run-btn" title="Выполнить" data-cell-id="${cellId}">
                                 <i data-lucide="play" class="w-3.5 h-3.5"></i> Run
