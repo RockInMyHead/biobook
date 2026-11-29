@@ -391,7 +391,14 @@
             <i data-lucide="arrow-left" class="w-4 h-4"></i> Назад к исследованиям
         </a>
         <h1 class="text-3xl md:text-4xl font-heading tracking-tight">{{ exp.name }}</h1>
-        <p class="text-sm mt-1" style="color: var(--text-muted);">ID: {{ exp.id }} · Исследователь: {{ user }}</p>
+        <p class="text-sm mt-1" style="color: var(--text-muted);">
+            ID: {{ exp.id }} · Исследователь:
+            <a href="{{ base_path }}/profile/{{ user }}?user={{ session_user or viewing_user or user }}"
+               class="no-underline font-semibold transition-colors"
+               style="color: var(--text-accent);"
+               onmouseover="this.style.color='var(--primary)'"
+               onmouseout="this.style.color='var(--text-accent)'">{{ user }}</a>
+        </p>
         {% if not is_owner and viewing_user and viewing_user != user %}
         <div class="mt-2">
             <button onclick="toggleFriend('{{ user }}')" id="friendBtn" class="text-xs font-bold py-1.5 px-4 rounded-full transition-all flex items-center gap-1.5" style="background: {% if fr_status == 'accepted' %}rgba(34,197,94,0.15); color: #22c55e; border: 1px solid rgba(34,197,94,0.3);{% elif fr_status == 'pending' %}rgba(245,158,11,0.15); color: #f59e0b; border: 1px solid rgba(245,158,11,0.3);{% else %}var(--primary); color: var(--primary-fg); border: none;{% endif %}">
