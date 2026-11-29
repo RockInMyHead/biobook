@@ -507,13 +507,6 @@
             align-self: stretch;
             max-width: 100%;
         }
-        .msg-avatar {
-            width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; margin-top: 2px;
-            background: rgba(100,206,251,0.12);
-            display: flex; align-items: center; justify-content: center;
-            color: #64CEFB;
-        }
-        .msg-row.user .msg-avatar { display: none; }
         .msg-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.3rem; }
         .msg-row.user .msg-body { flex: 0 1 auto; align-items: flex-end; }
 
@@ -1214,9 +1207,6 @@
                 {% if notes and notes.chat_history %}
                     {% for msg in notes.chat_history %}
                         <div class="msg-row {{ 'user' if msg.role == 'user' else 'assistant' }}" data-role="{{ msg.role }}">
-                            {% if msg.role == 'assistant' %}
-                            <div class="msg-avatar"><i data-lucide="bot" class="w-3 h-3"></i></div>
-                            {% endif %}
                             <div class="msg-body">
                                 <div class="message {{ 'user' if msg.role == 'user' else 'assistant' }}">{{ msg.content }}</div>
                                 {% if msg.role == 'assistant' %}
@@ -1758,9 +1748,7 @@
             const row = document.createElement('div');
             row.className = 'typing-row';
             row.id = 'chatTyping';
-            row.innerHTML = `
-                <div class="msg-avatar"><i data-lucide="bot" class="w-3 h-3"></i></div>
-                <div class="typing-dots"><span></span><span></span><span></span></div>`;
+            row.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
             container.appendChild(row);
             refreshChatIcons();
             scrollChatToBottom(true);
@@ -1826,7 +1814,6 @@
             }
 
             row.innerHTML = `
-                ${role === 'assistant' ? '<div class="msg-avatar"><i data-lucide="bot" class="w-3 h-3"></i></div>' : ''}
                 <div class="msg-body">
                     <div class="message ${role}"></div>
                     ${actions}
