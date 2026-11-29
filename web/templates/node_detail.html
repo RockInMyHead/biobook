@@ -282,16 +282,17 @@
             padding: 0;
         }
 
-        .editor-container { max-width: 880px; margin: 0 auto; color: var(--nb-text); padding: 0 1.25rem 3rem; }
+        .editor-container { max-width: 880px; margin: 0 auto; color: var(--nb-text); padding: 0 1rem 1.25rem; }
         .editable-area {
-            min-height: max(6rem, calc(var(--app-viewport-height, 100dvh) - 220px)); outline: none;
+            min-height: 4.5rem;
+            outline: none;
             font-size: 1.02rem; line-height: 1.75; color: var(--nb-editor-text);
-            padding: 0.25rem 0.35rem 2rem;
+            padding: 0.15rem 0.35rem 1rem;
             position: relative;
         }
         /* :empty rarely matches (browsers insert <p><br>), so we toggle .is-empty in JS */
         .editable-area.is-empty {
-            min-height: 220px;
+            min-height: 10rem;
         }
         .editable-area.is-empty[contenteditable="true"]:not(:focus-within)::before {
             content: 'Начните писать заметку этапа';
@@ -319,6 +320,12 @@
             font-family: 'Space Grotesk', sans-serif; letter-spacing: -0.02em; margin: 1.4rem 0 0.6rem;
         }
         .editable-area p { margin: 0.55rem 0; }
+        .editable-area .starter-hint {
+            color: var(--nb-muted);
+            font-style: italic;
+            opacity: 0.9;
+        }
+        .editable-area:focus-within .starter-hint { display: none; }
         .editable-area img {
             max-width: 100%; border-radius: 12px; margin: 1.25rem 0;
             box-shadow: 0 10px 30px var(--nb-shadow-img); vertical-align: bottom; display: inline-block;
@@ -368,7 +375,7 @@
         .tool-btn .tool-label { display: none; }
         @media (min-width: 900px) { .tool-btn .tool-label { display: inline; } }
         .tool-sep { width: 1px; height: 22px; background: var(--nb-border); margin: 0 0.15rem; }
-        .history-group { margin-inline-start: auto; flex-shrink: 0; }
+        .history-group { flex-shrink: 0; }
         .version-panel {
             position: absolute;
             top: calc(100% + 8px);
@@ -467,10 +474,15 @@
         }
 
         .chat-empty {
-            margin: auto;
+            margin: 0.25rem auto 0;
             text-align: center;
-            padding: 1.25rem 0.75rem;
+            padding: 0.65rem 0.5rem;
             max-width: 260px;
+            align-self: center;
+        }
+        .chat-messages:has(#chatEmpty:only-child) {
+            justify-content: flex-start;
+            padding-top: 0.35rem;
         }
         .chat-empty-icon {
             width: 40px; height: 40px; border-radius: 12px; margin: 0 auto 0.7rem;
@@ -641,17 +653,25 @@
         .chat-field {
             flex: 1;
             width: 100%;
-            background: transparent;
-            border: none;
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
             color: var(--nb-chat-field-text);
             padding: 0.4rem 0;
-            outline: none;
+            outline: none !important;
             resize: none;
             min-height: 22px;
             max-height: 110px;
             font-size: 0.84rem;
             line-height: 1.4;
             font-family: 'Inter', system-ui, sans-serif;
+        }
+        .chat-field:focus,
+        .chat-field:focus-visible {
+            outline: none !important;
+            border: none !important;
+            box-shadow: none !important;
         }
         .chat-field::placeholder { color: var(--nb-chat-field-ph); }
         .composer-send {
@@ -719,7 +739,6 @@
             }
             .workspace-toolbar { align-items: flex-start; flex-direction: column; }
             .toolbar-main { flex: auto; }
-            .history-group { margin-inline-start: 0; }
             .workspace-toolbar .tool-btn,
             .history-center {
                 min-height: 44px;
@@ -746,6 +765,39 @@
         .img-toolbar { position: absolute; display: none; background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(10px); border: 1px solid #64CEFB; border-radius: 0.75rem; padding: 0.5rem; gap: 0.5rem; z-index: 1000; box-shadow: 0 5px 20px rgba(0,0,0,0.5); }
         .img-toolbar button { background: none; border: none; color: #fff; padding: 5px 10px; cursor: pointer; border-radius: 0.5rem; transition: background 0.2s; font-size: 1rem;}
         .img-toolbar button:hover { background: rgba(100, 206, 251, 0.3); }
+
+        .ocr-offer {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin: 0.35rem 0 0.85rem;
+            padding: 0.45rem 0.65rem;
+            border-radius: 10px;
+            border: 1px solid rgba(100, 206, 251, 0.28);
+            background: rgba(100, 206, 251, 0.08);
+            font-size: 0.82rem;
+            color: var(--nb-text);
+            user-select: none;
+        }
+        .ocr-offer span { flex: 1 1 auto; }
+        .ocr-offer button {
+            border: none;
+            border-radius: 999px;
+            padding: 0.28rem 0.7rem;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .ocr-offer-yes {
+            background: var(--nb-accent);
+            color: var(--nb-send-fg);
+        }
+        .ocr-offer-no {
+            background: transparent;
+            color: var(--nb-muted);
+            border: 1px solid var(--nb-border) !important;
+        }
 
         .note-dialog {
             position: fixed;
@@ -971,12 +1023,20 @@
         .anchored-drawing img { position: absolute; left: 0; top: 0; width: 100%; height: auto; pointer-events: none; }
 
         .audio-controls {
-            display: none; align-items: center; gap: 1rem;
-            background: var(--nb-accent-soft); border: 1px solid rgba(100,206,251,0.35);
-            padding: 0.65rem 1rem; border-radius: 12px; margin-bottom: 1rem;
-            position: sticky; top: 56px; z-index: 90;
+            display: none;
+            align-items: center;
+            gap: 0.65rem;
+            background: var(--nb-panel-solid);
+            border: 1px solid rgba(100, 206, 251, 0.45);
+            padding: 0.5rem 0.75rem;
+            border-radius: 12px;
+            position: fixed;
+            z-index: 200;
+            width: min(320px, calc(100vw - 1.5rem));
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+            pointer-events: auto;
         }
-        #audioVisualizer { flex: 1; height: 30px; }
+        #audioVisualizer { flex: 1; height: 28px; min-width: 80px; }
 
         .btn-primary { background: var(--primary); color: var(--primary-fg); font-weight: bold; border-radius: 0.5rem; padding: 0.5rem 1rem; border: none; cursor: pointer; transition: background 0.2s; }
         .btn-primary:hover { background: #4bbdf2; }
@@ -1065,16 +1125,31 @@
                 {% if not is_public_view %}
                 <div class="workspace-toolbar">
                     <div class="toolbar-main">
+                    <div class="tool-group history-group" style="position:relative">
+                        <button type="button" class="tool-btn" onclick="travelTime(1)" title="Назад по версиям">
+                            <i data-lucide="undo-2" class="w-4 h-4"></i>
+                        </button>
+                        <button type="button" class="tool-btn history-center" onclick="toggleVersionPanel()" title="История версий" id="versionHistoryBtn">
+                            Версии
+                        </button>
+                        <button type="button" class="tool-btn" onclick="travelTime(-1)" title="Вперёд по версиям">
+                            <i data-lucide="redo-2" class="w-4 h-4"></i>
+                        </button>
+                        <div id="versionPanel" class="version-panel" hidden>
+                            <div class="version-panel-head">
+                                <span>История версий</span>
+                                <button type="button" class="tool-btn" onclick="toggleVersionPanel(false)" title="Закрыть">×</button>
+                            </div>
+                            <div id="versionPanelList" class="version-panel-list">Загрузка…</div>
+                        </div>
+                    </div>
+
                     <div class="tool-group" id="noteInsertTools">
                         <span class="tool-group-label">Вставка</span>
                             <button type="button" class="tool-btn" data-media-tool="photo" title="Фото" onclick="requestMediaTool('photo')">
                             <i data-lucide="image" class="w-4 h-4"></i><span class="tool-label">Фото</span>
                         </button>
                         <input type="file" id="imageUpload" style="display:none" accept="image/*" onchange="uploadImage(this)">
-                            <button type="button" class="tool-btn" title="OCR — распознать текст с фото" onclick="requestOCRTool()">
-                                <i data-lucide="scan" class="w-4 h-4"></i><span class="tool-label">OCR</span>
-                        </button>
-                            <input type="file" id="ocrUpload" style="display:none" accept="image/*" onchange="uploadImageForOCR(this)">
                             <button type="button" class="tool-btn" id="voiceBtn" data-media-tool="audio" title="Диктовка в текст" onclick="requestMediaTool('audio')">
                                 <i data-lucide="mic" class="w-4 h-4"></i><span class="tool-label">Диктовка</span>
                             </button>
@@ -1102,36 +1177,11 @@
                             </button>
                             <button type="button" class="tool-btn" onclick="requestCustomExportTemplate()" title="Добавить свой шаблон">
                                 <i data-lucide="file-plus" class="w-4 h-4"></i><span class="tool-label">Добавить свой шаблон</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="tool-group history-group" style="position:relative">
-                        <button type="button" class="tool-btn" onclick="travelTime(1)" title="Назад по версиям">
-                            <i data-lucide="undo-2" class="w-4 h-4"></i>
                         </button>
-                        <button type="button" class="tool-btn history-center" onclick="toggleVersionPanel()" title="История версий" id="versionHistoryBtn">
-                            Версии
-                        </button>
-                        <button type="button" class="tool-btn" onclick="travelTime(-1)" title="Вперёд по версиям">
-                            <i data-lucide="redo-2" class="w-4 h-4"></i>
-                        </button>
-                        <div id="versionPanel" class="version-panel" hidden>
-                            <div class="version-panel-head">
-                                <span>История версий</span>
-                                <button type="button" class="tool-btn" onclick="toggleVersionPanel(false)" title="Закрыть">×</button>
-                            </div>
-                            <div id="versionPanelList" class="version-panel-list">Загрузка…</div>
                         </div>
                     </div>
                 </div>
                 {% endif %}
-
-                <div id="audioPanel" class="audio-controls">
-                    <span class="text-xs font-bold text-[#64CEFB] tracking-widest">ТРАНСКРИБАЦИЯ</span>
-                    <canvas id="audioVisualizer"></canvas>
-                    <button class="btn-primary text-xs py-1" onclick="stopRecording()">Стоп</button>
-                </div>
 
                 {% if not is_public_view %}
                 <div id="historyMode" class="history-mode" hidden>
@@ -1141,6 +1191,11 @@
                 </div>
                 {% endif %}
                 <div id="editorWrap" class="relative">
+                    <div id="audioPanel" class="audio-controls" role="status" aria-live="polite">
+                        <span class="text-xs font-bold text-[#64CEFB] tracking-widest">Диктовка</span>
+                        <canvas id="audioVisualizer" width="120" height="28"></canvas>
+                        <button type="button" class="btn-primary text-xs py-1" onclick="stopRecording()">Стоп</button>
+                    </div>
                     <div id="editor" class="editable-area" contenteditable="{{ 'false' if is_public_view else 'true' }}"{% if not is_public_view %} role="textbox" aria-label="Заметка этапа" aria-multiline="true"{% endif %} oninput="autoSave(); updateEditorEmptyState()">
                         {{ (notes.notes_html | fix_uploads) | safe if notes else '' }}
                     </div>
@@ -1202,7 +1257,7 @@
             <div class="chat-composer">
                 <div class="quick-prompts" id="quickPrompts">
                     <button type="button" class="quick-prompt" onclick="useQuickPrompt(this)">Объясни код</button>
-                    <button type="button" class="quick-prompt" onclick="useQuickPrompt(this)">Проверь текст</button>
+                    <button type="button" class="quick-prompt" onclick="useQuickPrompt(this)">Вставь код</button>
                     <button type="button" class="quick-prompt" onclick="useQuickPrompt(this)">Добавь таблицу</button>
                     <button type="button" class="quick-prompt" onclick="useQuickPrompt(this)">Следующий шаг</button>
                 </div>
@@ -1228,7 +1283,7 @@
         <h2 id="sketchTitle">Рисунок для заметки</h2>
         <div class="sketchpad-canvas-wrap">
             <canvas id="sketchCanvas" width="960" height="600" aria-label="Холст для рисования"></canvas>
-        </div>
+    </div>
         <p id="sketchStatus" role="status" hidden></p>
         <div class="note-dialog-actions">
             <form method="dialog"><button id="closeSketch" class="tool-btn">Отмена</button></form>
@@ -1261,7 +1316,7 @@
         <button onclick="flipImg('V')" title="Отразить вертикально"><i data-lucide="flip-vertical" class="w-4 h-4"></i></button>
         <button onclick="resizeImg(-50)" title="Уменьшить"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
         <button onclick="resizeImg(50)" title="Увеличить"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
-        <button onclick="runOCR()" title="Превратить в текст (AI)" class="text-[#64CEFB] font-bold text-xs px-2">OCR</button>
+        <button type="button" onclick="runOCR()" title="Распознать текст на фото" class="text-[#64CEFB] font-bold text-xs px-2">Распознать текст</button>
         <button onclick="deleteImg()" title="Удалить" class="text-red-500"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
     </div>
 
@@ -1290,6 +1345,85 @@
         let analyser;
         let animationId;
         let sttStream;
+        let sttInsertRange = null;
+
+        function captureCaretForDictation() {
+            saveEditorSelection();
+            const editor = getNoteEditor();
+            const sel = window.getSelection();
+            if (editor && sel && sel.rangeCount) {
+                const range = sel.getRangeAt(0);
+                if (editor.contains(range.commonAncestorContainer)) {
+                    sttInsertRange = range.cloneRange();
+                }
+            }
+        }
+
+        function restoreCaretForDictation() {
+            const editor = getNoteEditor();
+            if (!editor || editor.contentEditable !== 'true') return;
+            editor.focus();
+            const sel = window.getSelection();
+            if (!sel) return;
+            if (sttInsertRange && editor.contains(sttInsertRange.commonAncestorContainer)) {
+                try {
+                    sel.removeAllRanges();
+                    sel.addRange(sttInsertRange);
+                    return;
+                } catch (e) {}
+            }
+            restoreEditorSelection();
+        }
+
+        function positionAudioPanelAtCaret() {
+            const panel = document.getElementById('audioPanel');
+            const editor = getNoteEditor();
+            if (!panel || !editor) return;
+            restoreCaretForDictation();
+            const sel = window.getSelection();
+            let rect = null;
+            if (sel && sel.rangeCount) {
+                const range = sel.getRangeAt(0);
+                rect = range.getBoundingClientRect();
+                if (!rect.height && editor.contains(range.commonAncestorContainer)) {
+                    const marker = document.createElement('span');
+                    marker.textContent = '\u200b';
+                    try {
+                        range.insertNode(marker);
+                        rect = marker.getBoundingClientRect();
+                        marker.remove();
+                    } catch (e) {
+                        rect = null;
+                    }
+                }
+            }
+            if (!rect || (!rect.width && !rect.height)) {
+                const er = editor.getBoundingClientRect();
+                rect = { left: er.left + 24, top: er.top + 48, bottom: er.top + 64, width: 0, height: 16 };
+            }
+            const panelW = Math.min(320, window.innerWidth - 24);
+            let left = Math.max(12, Math.min(rect.left, window.innerWidth - panelW - 12));
+            let top = rect.bottom + 10;
+            if (top + 56 > window.innerHeight - 12) {
+                top = Math.max(12, rect.top - 52);
+            }
+            panel.style.left = left + 'px';
+            panel.style.top = top + 'px';
+        }
+
+        function showSttToast(msg) {
+            const el = document.getElementById('versionNotice');
+            if (!el) return;
+            el.textContent = msg;
+            el.hidden = false;
+            clearTimeout(showSttToast._timer);
+            showSttToast._timer = setTimeout(() => { el.hidden = true; }, 3500);
+        }
+
+        function onSttScroll() {
+            const panel = document.getElementById('audioPanel');
+            if (panel && panel.style.display === 'flex') positionAudioPanelAtCaret();
+        }
 
         async function toggleRecording() {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1301,11 +1435,17 @@
                 stopRecording();
                 return;
             }
+
+            captureCaretForDictation();
             
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
                 sttStream = stream;
-                document.getElementById('audioPanel').style.display = 'flex';
+                captureCaretForDictation();
+                const panel = document.getElementById('audioPanel');
+                panel.style.display = 'flex';
+                positionAudioPanelAtCaret();
+                window.addEventListener('scroll', onSttScroll, true);
                 document.getElementById('voiceBtn').style.background = 'rgba(239, 68, 68, 0.2)';
                 document.getElementById('voiceBtn').innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2"><rect x="6" y="6" width="12" height="12"/></svg> Стоп';
 
@@ -1367,33 +1507,45 @@
 
             try { if (audioContext) await audioContext.close(); } catch (e) {}
             try { cancelAnimationFrame(animationId); } catch (e) {}
+            window.removeEventListener('scroll', onSttScroll, true);
 
             document.getElementById('audioPanel').style.display = 'none';
             document.getElementById('voiceBtn').style.background = '';
-            document.getElementById('voiceBtn').innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg> Аудио';
+            if (typeof initLucideIcons === 'function') {
+                document.getElementById('voiceBtn').innerHTML = '<i data-lucide="mic" class="w-4 h-4"></i><span class="tool-label">Диктовка</span>';
+                initLucideIcons();
+            }
 
             // Send to server STT
             if (audioChunks.length) {
                 try {
-                    appendMessage('assistant', 'Распознаю речь...');
+                    showSttToast('Распознаю речь…');
                     const blob = new Blob(audioChunks, { type: 'audio/webm' });
                     const fd = new FormData();
                     fd.append('file', blob, 'audio.webm');
                     const resp = await fetch('{{ base_path }}/api/stt', { method: 'POST', body: fd });
                     const data = await resp.json();
                     if (data && data.text) {
-                        const editor = document.getElementById('editor');
-                        editor.focus();
-                        document.execCommand('insertText', false, data.text + ' ');
-                        autoSave();
-                        appendMessage('assistant', 'Транскрибация добавлена в заметки.');
+                        const editor = getNoteEditor();
+                        if (editor) {
+                            restoreCaretForDictation();
+                            const text = String(data.text).trim();
+                            if (text) {
+                                document.execCommand('insertText', false, text + ' ');
+                                removeStarterHints();
+                                autoSave();
+                                updateEditorEmptyState();
+                                showSttToast('Текст добавлен в заметку');
+                            }
+                        }
                     } else {
-                        appendMessage('assistant', 'Не удалось получить текст транскрибации.');
+                        showSttToast(data.text || 'Не удалось распознать речь');
                     }
                 } catch (e) {
-                    appendMessage('assistant', 'Ошибка транскрибации на сервере.');
+                    showSttToast('Ошибка транскрибации');
                 }
             }
+            sttInsertRange = null;
         }
 
         function autoSave() {
@@ -1718,7 +1870,22 @@
             }).catch(() => {});
         }
 
+        function userWantsNotebookInsert(text) {
+            const u = (text || '').toLowerCase();
+            if (!u) return false;
+            const keys = [
+                'вставь код', 'добавь код', 'в блокноте', 'в блокнот', 'в ячейку',
+                'вставь в блокнот', 'вставь туда', 'добавь таблиц', 'вставь таблиц',
+                'добавь ячейк', 'вставь ячейк', '[insert_code]',
+            ];
+            if (keys.some((k) => u.includes(k))) return true;
+            return u.length < 64 && /в\s+блокнот/.test(u);
+        }
+
         const QUICK_PROMPT_TEXT = {
+            'Вставь код':
+                'Вставь в блокнот рабочую Python-ячейку: код только в [INSERT_CODE]...[/INSERT_CODE] (без ```). ' +
+                'В чате — одно предложение, что сделано.',
             'Добавь таблицу':
                 'Добавь код в блокнот: Python-ячейку через [INSERT_CODE]...[/INSERT_CODE]. ' +
                 'Сделай сводную статистику (n, mean, SD, SEM, median, min, max) и каркас тестов с CSV. ' +
@@ -1905,10 +2072,18 @@
                     return;
                 }
 
-                const notebookChanged = applyAssistantNotebookActions(data);
+                let notebookChanged = applyAssistantNotebookActions(data);
                 let replyText = data.reply || '';
+                if (!notebookChanged && userWantsNotebookInsert(text)) {
+                    const fallbackCode = extractPythonFromAssistantReply(replyText);
+                    if (fallbackCode) {
+                        insertCodeFromAssistant(fallbackCode);
+                        notebookChanged = true;
+                        autoSave();
+                    }
+                }
                 if (!notebookChanged && assistantClaimsNotebookEdit(replyText)) {
-                    replyText += '\n\n⚠️ В блокнот ничего не попало - ассистент не вернул [INSERT_CODE] / [EDIT_CODE_CELL]. Нажмите «Добавь таблицу» ещё раз или попросите явно обернуть код в теги.';
+                    replyText += '\n\n⚠️ В блокнот код не попал. Напишите «Вставь код» или повторите просьбу — ассистент должен вернуть [INSERT_CODE].';
                 }
                 if (notebookChanged || replyText) {
                     appendMessage('assistant', replyText || 'Обновил блокнот.');
@@ -1981,6 +2156,24 @@
             editor.classList.toggle('is-empty', isEditorMeaningfullyEmpty(editor));
         }
 
+        function isStarterHintParagraph(el) {
+            if (!el || el.tagName !== 'P') return false;
+            if (el.classList.contains('starter-hint')) return true;
+            const text = (el.innerText || '').replace(/\u00a0/g, ' ').trim();
+            return text.startsWith('Подсказка: добавьте фото');
+        }
+
+        function removeStarterHints({ save = true } = {}) {
+            const editor = getNoteEditor();
+            if (!editor || editor.contentEditable !== 'true') return false;
+            const hints = Array.from(editor.querySelectorAll('p')).filter(isStarterHintParagraph);
+            if (!hints.length) return false;
+            hints.forEach((p) => p.remove());
+            updateEditorEmptyState();
+            if (save && typeof autoSave === 'function') autoSave();
+            return true;
+        }
+
         function getNoteEditor() {
             return document.getElementById('editor');
         }
@@ -2045,7 +2238,7 @@
             editor.focus();
             const range = document.createRange();
             const sel = window.getSelection();
-            range.selectNodeContents(el);
+                range.selectNodeContents(el);
             range.collapse(!el.textContent);
             sel.removeAllRanges();
             sel.addRange(range);
@@ -2088,8 +2281,40 @@
                 });
                 const data = await resp.json();
                 insertHtmlIntoEditor(`<p><img src="${data.url}" alt="Uploaded image"></p><p><br></p>`);
+                const editor = getNoteEditor();
+                const imgs = editor ? editor.querySelectorAll('img') : [];
+                const img = imgs.length ? imgs[imgs.length - 1] : null;
+                if (img) {
+                    activeImg = img;
+                    showImgToolbar(img);
+                    offerOcrAfterUpload(img);
+                }
             } catch (e) { alert('Ошибка загрузки'); }
             input.value = '';
+        }
+
+        function offerOcrAfterUpload(img) {
+            if (!img || !img.isConnected) return;
+            const parent = img.parentElement;
+            if (!parent) return;
+            const next = img.nextElementSibling;
+            if (next && next.classList && next.classList.contains('ocr-offer')) return;
+            const bar = document.createElement('div');
+            bar.className = 'ocr-offer';
+            bar.contentEditable = 'false';
+            bar.setAttribute('data-ocr-offer', '1');
+            bar.innerHTML =
+                '<span>Распознать текст на этом фото?</span>' +
+                '<button type="button" class="ocr-offer-yes">Распознать</button>' +
+                '<button type="button" class="ocr-offer-no">Позже</button>';
+            if (img.nextSibling) parent.insertBefore(bar, img.nextSibling);
+            else parent.appendChild(bar);
+            bar.querySelector('.ocr-offer-yes')?.addEventListener('click', () => {
+                activeImg = img;
+                bar.remove();
+                runOCR();
+            });
+            bar.querySelector('.ocr-offer-no')?.addEventListener('click', () => bar.remove());
         }
 
         // Image Editing Logic
@@ -2191,38 +2416,9 @@
             }
         }
 
-        function requestOCRTool() {
-            if (activeImg && activeImg.isConnected) {
-                runOCR();
-                return;
-            }
-            const imgs = document.querySelectorAll('#editor img');
-            if (imgs.length === 1) {
-                activeImg = imgs[0];
-                runOCR();
-                return;
-            }
-            if (imgs.length > 1) {
-                alert('Выберите фото в записи (клик по изображению) или загрузите новое для OCR.');
-            }
-            document.getElementById('ocrUpload')?.click();
-        }
-
-        async function uploadImageForOCR(input) {
-            if (!input.files || !input.files[0]) return;
-            try {
-                await uploadImage(input);
-                const imgs = document.querySelectorAll('#editor img');
-                activeImg = imgs[imgs.length - 1] || null;
-                if (activeImg) await runOCR();
-            } catch (e) {
-                appendMessage('assistant', 'Не удалось загрузить фото для OCR.');
-            }
-        }
-
         async function runOCR() {
-            if (!activeImg) {
-                requestOCRTool();
+            if (!activeImg || !activeImg.isConnected) {
+                showSttToast('Нажмите на фото в заметке');
                 return;
             }
             const statusId = 'ocr-status-' + Date.now();
@@ -2232,8 +2428,8 @@
                 const el = document.getElementById(statusId);
                 if (el) {
                     setMessageContent(el, 'assistant', msg);
-                    return;
-                }
+                return;
+            }
                 appendMessage('assistant', msg);
             }
 
@@ -2359,7 +2555,7 @@
                 if (!sketchInserted) {
                     const blob = await new Promise(resolve => mainCanvas.toBlob(resolve, 'image/png'));
                     if (!blob) throw new Error('Не удалось подготовить рисунок.');
-                    const formData = new FormData();
+                const formData = new FormData();
                     formData.set('file', blob, 'sketch.png');
                     formData.set('exp_id', exp_id);
                     const response = await fetch('{{ base_path }}/api/upload', { method: 'POST', body: formData });
@@ -2384,7 +2580,7 @@
                     sketchInserted = true;
                     clearSketch.disabled = true;
                     closeSketch.textContent = 'Закрыть';
-                    autoSave();
+                autoSave();
                 }
                 sketchStatus.textContent = 'Сохраняем заметку…';
                 if (!await flushAutosave()) throw new Error('Заметка пока не сохранена. Повторите попытку.');
@@ -2973,8 +3169,8 @@
                 { credentials: 'same-origin' }
             );
             if (!resp.ok) throw new Error('Не удалось загрузить историю версий.');
-            const data = await resp.json();
-            currentVersions = data.versions || [];
+                const data = await resp.json();
+                currentVersions = data.versions || [];
             return currentVersions;
         }
 
@@ -2984,7 +3180,7 @@
             const open = force === false ? false : (force === true ? true : panel.hasAttribute('hidden'));
             if (!open) {
                 panel.setAttribute('hidden', '');
-                return;
+                    return;
             }
             panel.removeAttribute('hidden');
             const list = document.getElementById('versionPanelList');
@@ -3142,6 +3338,12 @@
             initAssistantMarkdown();
             ensureEditableTail();
             updateEditorEmptyState();
+            const editor = getNoteEditor();
+            if (editor && editor.contentEditable === 'true') {
+                // Hide helper tip as soon as user places the caret
+                editor.addEventListener('pointerdown', () => removeStarterHints(), { once: false });
+                editor.addEventListener('focusin', () => removeStarterHints());
+            }
             if (!initLucideIcons()) {
                 const t0 = Date.now();
                 const waitLucide = setInterval(() => {

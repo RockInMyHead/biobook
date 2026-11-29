@@ -251,9 +251,9 @@
 
         <div class="graph-toolbar">
             <div class="graph-chip-row" id="scopeChips">
-                <button type="button" class="graph-chip" data-scope="mine" onclick="setScope('mine')">Мои</button>
+                <button type="button" class="graph-chip active" data-scope="mine" onclick="setScope('mine')">Мои</button>
                 <button type="button" class="graph-chip" data-scope="network" onclick="setScope('network')">Сеть</button>
-                <button type="button" class="graph-chip active" data-scope="all" onclick="setScope('all')">Все</button>
+                <button type="button" class="graph-chip admin-only-chip" data-scope="all" onclick="setScope('all')">Все</button>
             </div>
             <input type="text" id="graphFilter" class="graph-search" placeholder="Поиск эксперимента..." oninput="applyFilters()">
             <div class="graph-stats" id="graphStats">Загрузка…</div>
@@ -294,7 +294,7 @@
     const BASE_PATH = '{{ base_path }}';
     const USER = '{{ user }}';
 
-    let currentScope = 'all';
+    let currentScope = 'mine';
     let minStrength = 0.25;
     let searchQuery = '';
     let graphNodes = [];

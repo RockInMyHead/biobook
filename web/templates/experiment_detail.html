@@ -118,7 +118,7 @@
         position: relative;
         max-width: 1100px;
         margin: 0 auto;
-        padding: 1.5rem 1.5rem 3rem;
+        padding: 1rem 1.25rem 1.5rem;
         overflow: visible !important;
         width: max-content;
         min-width: min(100%, 720px);
@@ -164,7 +164,7 @@
         align-items: stretch;
         gap: 1.5rem;
         flex-wrap: nowrap;
-        margin-bottom: 72px;
+        margin-bottom: 40px;
         width: max-content;
         max-width: none;
         margin-left: auto;
@@ -289,7 +289,7 @@
         }
         .level-row {
             gap: 1.1rem;
-            margin-bottom: 64px;
+            margin-bottom: 36px;
         }
         .node-card {
             flex: 0 0 260px;
@@ -373,11 +373,19 @@
     }
     .file-item .file-actions { opacity: 0; transition: opacity 0.15s; }
     .file-item:hover .file-actions { opacity: 1; }
+    #filePreviewModal.active .file-preview-modal,
+    #publishModal.active .liquid-glass-strong { transform: scale(1); }
+    .file-preview-body img { max-width: 100%; height: auto; display: block; margin: 0 auto; border-radius: 8px; }
+    .file-preview-body iframe { width: 100%; min-height: 70vh; border: none; border-radius: 8px; background: #fff; }
+    .file-preview-body pre { margin: 0; padding: 1rem; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+    .file-preview-docx { padding: 1.25rem 1.5rem; line-height: 1.65; font-size: 15px; }
+    .file-preview-docx table.file-preview-table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 14px; }
+    .file-preview-docx table.file-preview-table td, .file-preview-docx table.file-preview-table th { border: 1px solid var(--glass-border); padding: 6px 10px; }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+<div class="mb-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
     <div>
         <a href="{% if is_public_view %}{{ base_path }}/{% else %}{{ base_path }}/dashboard?user={{ viewing_user or user }}{% endif %}" class="text-sm flex items-center gap-1 mb-3 no-underline" style="color: var(--text-muted);" onmouseover="this.style.color='var(--text-main)'" onmouseout="this.style.color='var(--text-muted)'">
             <i data-lucide="arrow-left" class="w-4 h-4"></i> Назад к исследованиям
@@ -400,15 +408,17 @@
     </div>
     <div class="flex items-center gap-3 flex-wrap">
         {% if is_owner %}
+        {% if exp.is_public == 'true' %}
         <form action="{{ base_path }}/experiment/{{ user }}/{{ exp.id }}/toggle_public" method="POST" style="display:inline;">
-            <button type="submit" class="text-sm px-3 py-1.5 rounded-full border transition-colors cursor-pointer" style="border-color: var(--glass-border); color: var(--text-muted); background: var(--glass-bg);">
-                {% if exp.is_public == 'true' %}
-                <i data-lucide="globe" class="w-3 h-3 inline mr-1"></i>Публичный
-                {% else %}
-                <i data-lucide="lock" class="w-3 h-3 inline mr-1"></i>Сделать публичным
-                {% endif %}
+            <button type="submit" class="text-sm px-3 py-1.5 rounded-full border transition-colors cursor-pointer" style="border-color: var(--glass-border); color: var(--text-muted); background: var(--glass-bg);" title="Закрыть доступ по ссылке без входа">
+                <i data-lucide="lock" class="w-3 h-3 inline mr-1"></i>Сделать приватным
             </button>
         </form>
+        {% else %}
+        <button type="button" onclick="openPublishModal()" class="text-sm px-3 py-1.5 rounded-full border transition-colors cursor-pointer" style="border-color: var(--glass-border); color: var(--text-muted); background: var(--glass-bg);">
+            <i data-lucide="lock" class="w-3 h-3 inline mr-1"></i>Сделать публичным
+        </button>
+        {% endif %}
         <button onclick="openAddNodeModal(-1)" class="font-bold py-2.5 px-5 rounded-full transition-colors text-sm" style="background: var(--primary); color: var(--primary-fg);">
             <i data-lucide="plus" class="w-4 h-4 inline mr-1"></i>Добавить этап
         </button>
@@ -420,15 +430,51 @@
     </div>
 </div>
 
+{% if is_owner and public_error %}
+<div class="mb-4 liquid-glass rounded-xl px-4 py-3 text-sm" style="border-color: rgba(239,68,68,0.35); color: #f87171;">
+    {% if public_error == 'wrong_password' %}
+    Неверный пароль. Эксперимент остаётся приватным.
+    {% elif public_error == 'yandex_no_password' %}
+    Для публикации задайте пароль в <a href="{{ base_path }}/account?user={{ user }}" style="color: var(--primary);">настройках аккаунта</a> (вход через Яндекс).
+    {% else %}
+    Не удалось изменить публичный доступ. Попробуйте снова.
+    {% endif %}
+</div>
+{% endif %}
+
+{% if is_owner %}
+<div id="publishModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="publishModalTitle">
+    <div class="liquid-glass-strong rounded-[1.5rem] p-8 relative" style="width: min(96vw, 420px); transform: scale(0.96); transition: transform 0.25s ease;">
+        <button type="button" onclick="closePublishModal()" class="absolute top-4 right-4 p-2" style="color: var(--text-muted);">
+            <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+        <h2 id="publishModalTitle" class="text-xl font-heading font-bold mb-2">Сделать эксперимент публичным?</h2>
+        <p class="text-sm mb-5" style="color: var(--text-muted);">
+            Записи и этапы станут доступны по ссылке без входа. Подтвердите паролем учётной записи.
+        </p>
+        <form action="{{ base_path }}/experiment/{{ user }}/{{ exp.id }}/toggle_public" method="POST">
+            <label class="block text-sm font-medium mb-1" for="publishPassword">Пароль</label>
+            <input type="password" id="publishPassword" name="password" class="form-input mb-4" autocomplete="current-password" required>
+            <div class="flex gap-2 justify-end">
+                <button type="button" onclick="closePublishModal()" class="py-2.5 px-5 rounded-full text-sm" style="border: 1px solid var(--glass-border); background: transparent; color: var(--text-muted); cursor: pointer;">Отмена</button>
+                <button type="submit" class="font-bold py-2.5 px-5 rounded-full text-sm" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;">
+                    Опубликовать
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
 <!-- Sub-navigation tabs -->
 <div class="flex items-center gap-1 mb-6 flex-wrap" style="border-bottom: 1px solid var(--glass-border); padding-bottom: 0;">
     <button class="exp-tab active" data-tab="nodes" onclick="switchExpTab('nodes')">
         <i data-lucide="list-ordered" class="w-4 h-4"></i> Этапы
     </button>
     {% if not is_public_view %}
-    <button class="exp-tab" data-tab="wiki" onclick="switchExpTab('wiki')">
+    <a class="exp-tab" href="{{ base_path }}/experiment/{{ user }}/{{ exp.id }}/wiki">
         <i data-lucide="book-open" class="w-4 h-4"></i> Wiki
-    </button>
+    </a>
     {% endif %}
     {% if not is_public_view %}
     <button class="exp-tab" data-tab="files" onclick="switchExpTab('files')">
@@ -513,7 +559,7 @@
                 {% endif %}
 
                 {% if exp.levels|length == 0 %}
-                <div class="text-center py-16 relative z-10" style="color: var(--text-muted);">
+                <div class="text-center py-8 relative z-10" style="color: var(--text-muted);">
                     <i data-lucide="git-branch" class="w-10 h-10 mx-auto mb-3 opacity-40"></i>
                     <p class="mb-4">Дерево эксперимента пусто</p>
                     {% if is_owner %}
@@ -573,60 +619,16 @@
     </div>
 </div>
 
-<!-- Tab: Wiki -->
-<div id="expTabWiki" class="exp-tab-content">
-    <div class="liquid-glass rounded-2xl p-6 md:p-8">
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-            <div>
-                <h3 class="text-xl font-heading font-semibold">Внутренняя Wiki</h3>
-                <p class="text-sm" style="color: var(--text-muted);">Протоколы, инструкции и заметки лаборатории</p>
-            </div>
-            <button onclick="openWikiNewPage()" class="font-bold py-2.5 px-5 rounded-full transition-colors text-sm" style="background: var(--primary); color: var(--primary-fg);">
-                <i data-lucide="plus" class="w-4 h-4 inline mr-1"></i>Новая страница
-            </button>
-        </div>
-        <div id="wikiContainer">
-            <div class="text-center py-12" style="color: var(--text-muted);" id="wikiLoadingState">
-                <i data-lucide="loader" class="w-8 h-8 mx-auto mb-3 animate-spin"></i>
-                <p>Загрузка Wiki...</p>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Wiki page viewer modal -->
-<div id="wikiViewModal" class="modal">
-    <div class="liquid-glass-strong rounded-[1.5rem] p-8 relative" style="width: 90%; max-width: 800px; max-height: 85vh; overflow-y: auto; transform: scale(0.95); transition: transform 0.3s ease;">
-        <button onclick="closeWikiModal()" class="absolute top-4 right-4 p-2" style="color: var(--text-muted);" type="button">
+<div id="filePreviewModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="filePreviewTitle">
+    <div class="liquid-glass-strong rounded-[1.5rem] p-6 md:p-8 relative file-preview-modal" style="width: min(96vw, 920px); max-height: 90vh; overflow: hidden; display: flex; flex-direction: column; transform: scale(0.96); transition: transform 0.25s ease;">
+        <button type="button" onclick="closeFilePreview()" class="absolute top-4 right-4 p-2 z-10" style="color: var(--text-muted);">
             <i data-lucide="x" class="w-5 h-5"></i>
         </button>
-        <div id="wikiViewContent"></div>
-    </div>
-</div>
-
-<!-- Wiki edit/create modal -->
-<div id="wikiEditModal" class="modal">
-    <div class="liquid-glass-strong rounded-[1.5rem] p-8 relative" style="width: 90%; max-width: 700px; max-height: 85vh; overflow-y: auto; transform: scale(0.95); transition: transform 0.3s ease;">
-        <button onclick="closeWikiEditModal()" class="absolute top-4 right-4 p-2" style="color: var(--text-muted);" type="button">
-            <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-        <h2 class="text-2xl font-heading font-bold mb-6" id="wikiEditTitle">Новая страница Wiki</h2>
-        <input type="hidden" id="wikiEditPageId" value="">
-        <div class="mb-4">
-            <label class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Название</label>
-            <input type="text" id="wikiPageTitle" class="form-input" placeholder="Название страницы">
-        </div>
-        <div class="mb-6">
-            <label class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Содержание (Markdown)</label>
-            <textarea id="wikiPageContent" rows="12" class="form-input resize-none font-mono text-sm w-full" placeholder="# Заголовок&#10;&#10;Ваш текст..."></textarea>
-        </div>
-        <div class="flex gap-3">
-            <button onclick="saveWikiPage()" class="font-bold py-2.5 px-6 rounded-full transition-colors text-sm" style="background: var(--primary); color: var(--primary-fg);">
-                <i data-lucide="check" class="w-4 h-4 inline mr-1"></i>Сохранить
-            </button>
-            <button onclick="closeWikiEditModal()" class="py-2.5 px-6 rounded-full transition-colors text-sm" style="border: 1px solid var(--glass-border); color: var(--text-muted); background: transparent; cursor: pointer;">
-                Отмена
-            </button>
+        <h3 id="filePreviewTitle" class="text-lg font-heading font-semibold pr-10 mb-4 truncate"></h3>
+        <div id="filePreviewBody" class="file-preview-body flex-1 overflow-auto rounded-xl" style="background: rgba(0,0,0,0.15); min-height: 200px;"></div>
+        <div class="flex justify-end gap-2 mt-4 pt-2" style="border-top: 1px solid var(--glass-border);">
+            <a id="filePreviewDownload" href="#" class="py-2 px-4 rounded-full text-sm no-underline" style="border: 1px solid var(--glass-border); color: var(--text-main);">Скачать</a>
+            <button type="button" onclick="closeFilePreview()" class="py-2 px-4 rounded-full text-sm" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;">Закрыть</button>
         </div>
     </div>
 </div>
@@ -1029,6 +1031,25 @@
 </script>
 
 <script>
+    function openPublishModal() {
+        const modal = document.getElementById('publishModal');
+        if (!modal) return;
+        modal.classList.add('active');
+        const input = document.getElementById('publishPassword');
+        if (input) {
+            input.value = '';
+            setTimeout(() => input.focus(), 50);
+        }
+    }
+    function closePublishModal() {
+        const modal = document.getElementById('publishModal');
+        if (!modal) return;
+        modal.classList.remove('active');
+    }
+    document.getElementById('publishModal')?.addEventListener('click', function (e) {
+        if (e.target === this) closePublishModal();
+    });
+
     // ── Tab switching for Nodes / Wiki / Files ──
     function switchExpTab(tab) {
         document.querySelectorAll('.exp-tab').forEach(t => t.classList.remove('active'));
@@ -1039,7 +1060,6 @@
         if (content) {
             content.classList.add('active');
             if (tab === 'files') loadFiles();
-            if (tab === 'wiki') loadWikiPages();
         }
         if (typeof lucide !== 'undefined') setTimeout(() => lucide.createIcons(), 50);
     }
@@ -1074,18 +1094,29 @@
                 const icon = f.mime_type?.startsWith('image/') ? 'image' :
                     f.mime_type?.includes('pdf') ? 'file-text' :
                     f.mime_type?.includes('zip') || f.mime_type?.includes('rar') ? 'archive' : 'file';
+                const canPreview = f.preview_kind && f.preview_kind !== 'other';
+                const previewBtn = canPreview
+                    ? `<button type="button" onclick="openFilePreview('${f.id}')"
+                            class="p-2 rounded-lg transition-colors" style="color: var(--primary);"
+                            title="Просмотр">
+                        <i data-lucide="eye" class="w-4 h-4"></i>
+                    </button>`
+                    : '';
                 html += `
                     <div class="file-item liquid-glass rounded-xl p-4 flex items-center gap-4" style="border-color: var(--glass-border);">
-                        <div class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0" style="background: color-mix(in srgb, var(--primary) 10%, transparent);">
+                        <div role="${canPreview ? 'button' : 'presentation'}" tabindex="${canPreview ? '0' : '-1'}" class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${canPreview ? 'cursor-pointer' : ''}"
+                             style="background: color-mix(in srgb, var(--primary) 10%, transparent);"
+                             ${canPreview ? `onclick="openFilePreview('${f.id}')" title="Просмотр"` : ''}>
                             <i data-lucide="${icon}" class="w-5 h-5" style="color: var(--primary);"></i>
                         </div>
-                        <div class="flex-grow min-w-0">
+                        <div class="flex-grow min-w-0 ${canPreview ? 'cursor-pointer' : ''}" ${canPreview ? `onclick="openFilePreview('${f.id}')"` : ''}>
                             <div class="text-sm font-medium truncate">${f.original_name}</div>
                             <div class="text-xs mt-0.5" style="color: var(--text-muted);">
                                 ${size} · ${f.uploaded_by} · ${(f.created_at || '').slice(0, 10)}
                             </div>
                         </div>
                         <div class="flex items-center gap-1 file-actions flex-shrink-0">
+                            ${previewBtn}
                             <a href="${BASE_PATH}/api/experiment/${EXP_ID}/files/${f.id}/download"
                                class="p-2 rounded-lg transition-colors" style="color: var(--text-muted);"
                                title="Скачать" target="_blank">
@@ -1129,6 +1160,63 @@
         input.value = '';
     }
 
+    function closeFilePreview() {
+        const modal = document.getElementById('filePreviewModal');
+        if (!modal) return;
+        const inner = modal.querySelector('.file-preview-modal');
+        if (inner) inner.style.transform = 'scale(0.96)';
+        modal.classList.remove('active');
+        const body = document.getElementById('filePreviewBody');
+        if (body) body.innerHTML = '';
+    }
+
+    async function openFilePreview(fileId) {
+        const modal = document.getElementById('filePreviewModal');
+        const body = document.getElementById('filePreviewBody');
+        const title = document.getElementById('filePreviewTitle');
+        const dl = document.getElementById('filePreviewDownload');
+        if (!modal || !body || !title) return;
+        title.textContent = 'Загрузка…';
+        body.innerHTML = '<p class="p-6 text-center text-sm" style="color: var(--text-muted);">Подготовка просмотра…</p>';
+        if (dl) dl.href = `${BASE_PATH}/api/experiment/${EXP_ID}/files/${fileId}/download`;
+        modal.classList.add('active');
+        setTimeout(() => {
+            const inner = modal.querySelector('.file-preview-modal');
+            if (inner) inner.style.transform = 'scale(1)';
+        }, 10);
+        try {
+            const resp = await fetch(`${BASE_PATH}/api/experiment/${EXP_ID}/files/${fileId}/preview`);
+            const data = await resp.json();
+            if (!data.ok) {
+                body.innerHTML = '<p class="p-6 text-center" style="color: #ef4444;">Не удалось открыть файл</p>';
+                return;
+            }
+            title.textContent = data.original_name || 'Файл';
+            if (data.kind === 'image' && data.view_url) {
+                body.innerHTML = `<img src="${data.view_url}" alt="">`;
+            } else if (data.kind === 'pdf' && data.view_url) {
+                body.innerHTML = `<iframe src="${data.view_url}" title="PDF"></iframe>`;
+            } else if (data.kind === 'text') {
+                const escaped = (data.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                body.innerHTML = `<pre>${escaped}</pre>`;
+            } else if (data.kind === 'docx' && data.html) {
+                body.innerHTML = `<div class="file-preview-docx liquid-glass">${data.html}</div>`;
+            } else {
+                body.innerHTML = `<p class="p-6 text-center text-sm" style="color: var(--text-muted);">${data.message || 'Предпросмотр недоступен'}</p>`;
+            }
+        } catch (e) {
+            body.innerHTML = '<p class="p-6 text-center" style="color: #ef4444;">Ошибка сети</p>';
+        }
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    document.getElementById('filePreviewModal')?.addEventListener('click', function (e) {
+        if (e.target === this) closeFilePreview();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeFilePreview();
+    });
+
     async function deleteFile(fileId) {
         if (!confirm('Удалить этот файл?')) return;
         try {
@@ -1141,165 +1229,6 @@
             if (data.ok) loadFiles();
         } catch(e) { alert('Ошибка'); }
     }
-
-    // ── Wiki inline ──
-    let wikiPageData = [];
-    let wikiEditIsNew = true;
-
-    async function loadWikiPages() {
-        const container = document.getElementById('wikiContainer');
-        container.innerHTML = '<div class="text-center py-12" style="color: var(--text-muted);"><i data-lucide="loader" class="w-8 h-8 mx-auto mb-3 animate-spin"></i><p>Загрузка Wiki...</p></div>';
-        if (typeof lucide !== 'undefined') setTimeout(() => lucide.createIcons(), 50);
-        try {
-            const resp = await fetch(`${BASE_PATH}/api/experiment/${EXP_ID}/wiki/pages`);
-            const data = await resp.json();
-            wikiPageData = data.pages || [];
-            if (!wikiPageData.length) {
-                container.innerHTML = `
-                    <div class="text-center py-12" style="color: var(--text-muted);">
-                        <i data-lucide="book-open" class="w-10 h-10 mx-auto mb-3 opacity-40"></i>
-                        <p>Wiki пуста. Создайте первую страницу.</p>
-                    </div>`;
-                if (typeof lucide !== 'undefined') lucide.createIcons();
-                return;
-            }
-            let html = '<div class="grid grid-cols-1 md:grid-cols-2 gap-3">';
-            for (const p of wikiPageData) {
-                const preview = (p.content || '').replace(/[#*`\[\]()>_-]/g, '').trim().slice(0, 120);
-                html += `
-                    <div class="wiki-page-item liquid-glass rounded-xl p-4 cursor-pointer" style="border-color: var(--glass-border);" onclick="viewWikiPage('${p.id}')">
-                        <div class="flex items-start justify-between gap-2">
-                            <h4 class="text-base font-heading font-semibold">${p.title}</h4>
-                            <i data-lucide="chevron-right" class="w-4 h-4 flex-shrink-0 mt-0.5" style="color: var(--text-muted);"></i>
-                        </div>
-                        ${preview ? `<p class="text-sm mt-1 line-clamp-2" style="color: var(--text-muted);">${preview}${preview.length >= 120 ? '...' : ''}</p>` : ''}
-                        <div class="mt-2 text-[10px] uppercase tracking-wider" style="color: var(--text-muted); opacity: 0.5;">
-                            ${(p.updated_at || p.created_at || '').slice(0, 10)}${p.created_by ? ' · ' + p.created_by : ''}
-                        </div>
-                    </div>`;
-            }
-            html += '</div>';
-            container.innerHTML = html;
-            if (typeof lucide !== 'undefined') lucide.createIcons();
-        } catch(e) {
-            container.innerHTML = '<div class="text-center py-12" style="color: #ef4444;"><p>Ошибка загрузки Wiki</p></div>';
-        }
-    }
-
-    function viewWikiPage(pageId) {
-        const page = wikiPageData.find(p => p.id === pageId);
-        if (!page) return;
-        const content = (page.content || '').replace(/\n/g, '<br>');
-        document.getElementById('wikiViewContent').innerHTML = `
-            <div class="flex items-start justify-between gap-4 mb-4">
-                <h2 class="text-2xl font-heading font-bold">${page.title}</h2>
-                <div class="flex gap-2 flex-shrink-0">
-                    <button onclick="editWikiPage('${page.id}')" class="p-2 rounded-lg transition-colors" style="color: var(--text-muted);" title="Редактировать">
-                        <i data-lucide="edit" class="w-4 h-4"></i>
-                    </button>
-                    <button onclick="deleteWikiPage('${page.id}')" class="p-2 rounded-lg transition-colors" style="color: #ef4444;" title="Удалить">
-                        <i data-lucide="trash-2" class="w-4 h-4"></i>
-                    </button>
-                </div>
-            </div>
-            <div class="text-xs mb-4" style="color: var(--text-muted);">
-                Создана: ${(page.created_at || '-').slice(0, 10)}${page.created_by ? ' · ' + page.created_by : ''}
-                · Обновлена: ${(page.updated_at || '-').slice(0, 10)}
-            </div>
-            <div class="wiki-content leading-relaxed" style="line-height: 1.7;">${content}</div>
-        `;
-        document.getElementById('wikiViewModal').classList.add('active');
-        setTimeout(() => {
-            document.getElementById('wikiViewModal').querySelector('.liquid-glass-strong').style.transform = 'scale(1)';
-        }, 10);
-        if (typeof lucide !== 'undefined') setTimeout(() => lucide.createIcons(), 50);
-    }
-
-    function openWikiNewPage() {
-        wikiEditIsNew = true;
-        document.getElementById('wikiEditPageId').value = '';
-        document.getElementById('wikiEditTitle').innerText = 'Новая страница Wiki';
-        document.getElementById('wikiPageTitle').value = '';
-        document.getElementById('wikiPageContent').value = '';
-        document.getElementById('wikiEditModal').classList.add('active');
-        setTimeout(() => {
-            document.getElementById('wikiEditModal').querySelector('.liquid-glass-strong').style.transform = 'scale(1)';
-        }, 10);
-    }
-
-    function editWikiPage(pageId) {
-        const page = wikiPageData.find(p => p.id === pageId);
-        if (!page) return;
-        wikiEditIsNew = false;
-        document.getElementById('wikiEditPageId').value = page.id;
-        document.getElementById('wikiEditTitle').innerText = 'Редактировать страницу';
-        document.getElementById('wikiPageTitle').value = page.title;
-        document.getElementById('wikiPageContent').value = page.content || '';
-        closeWikiModal();
-        document.getElementById('wikiEditModal').classList.add('active');
-        setTimeout(() => {
-            document.getElementById('wikiEditModal').querySelector('.liquid-glass-strong').style.transform = 'scale(1)';
-        }, 10);
-    }
-
-    async function saveWikiPage() {
-        const pageId = document.getElementById('wikiEditPageId').value || null;
-        const title = document.getElementById('wikiPageTitle').value.trim();
-        const content = document.getElementById('wikiPageContent').value;
-        if (!title) { alert('Введите название страницы'); return; }
-        try {
-            const resp = await fetch(`${BASE_PATH}/api/wiki/save`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({exp_id: EXP_ID, page_id: pageId, title, content, username: USER}),
-            });
-            const data = await resp.json();
-            if (data.ok) {
-                closeWikiEditModal();
-                loadWikiPages();
-            } else {
-                alert('Ошибка: ' + (data.error || 'неизвестная'));
-            }
-        } catch(e) { alert('Ошибка сети'); }
-    }
-
-    async function deleteWikiPage(pageId) {
-        const page = wikiPageData.find(p => p.id === pageId);
-        if (!page || !confirm('Удалить страницу «' + page.title + '»?')) return;
-        try {
-            const resp = await fetch(`${BASE_PATH}/api/wiki/delete`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({page_id: pageId, exp_id: EXP_ID}),
-            });
-            const data = await resp.json();
-            if (data.ok) {
-                closeWikiModal();
-                loadWikiPages();
-            }
-        } catch(e) { alert('Ошибка'); }
-    }
-
-    function closeWikiModal() {
-        const m = document.getElementById('wikiViewModal');
-        const inner = m.querySelector('.liquid-glass-strong');
-        if (inner) inner.style.transform = 'scale(0.95)';
-        setTimeout(() => m.classList.remove('active'), 200);
-    }
-
-    function closeWikiEditModal() {
-        const m = document.getElementById('wikiEditModal');
-        const inner = m.querySelector('.liquid-glass-strong');
-        if (inner) inner.style.transform = 'scale(0.95)';
-        setTimeout(() => m.classList.remove('active'), 200);
-    }
-
-    document.getElementById('wikiViewModal')?.addEventListener('click', function(e) {
-        if (e.target === this) closeWikiModal();
-    });
-    document.getElementById('wikiEditModal')?.addEventListener('click', function(e) {
-        if (e.target === this) closeWikiEditModal();
-    });
 
 </script>
 {% endblock %}

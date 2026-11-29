@@ -277,8 +277,8 @@ label {
   border-color: var(--primary);
 }
 
-input:not([type="radio"]):not([type="checkbox"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="image"]),
-textarea {
+input:not([type="radio"]):not([type="checkbox"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="image"]):not(.chat-field),
+textarea:not(.chat-field):not(.ym-disable-keys):not(.planner-input) {
   width: 100%;
   padding: 0.75rem 1rem;
   background: var(--input-bg);
@@ -300,10 +300,39 @@ input[type="checkbox"] {
   flex-shrink: 0;
 }
 
-input:focus, textarea:focus {
+input:not(.chat-field):focus,
+textarea:not(.chat-field):not(.ym-disable-keys):not(.planner-input):focus,
+textarea:not(.chat-field):not(.ym-disable-keys):not(.planner-input):focus-visible {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.3);
+}
+
+/* Chat composers: один контур у оболочки, без «коробки» внутри */
+textarea.chat-field,
+.gpt-composer textarea,
+.chat-input-wrap textarea {
+  width: auto;
+  margin-bottom: 0;
+  padding: 0;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+textarea.chat-field:focus,
+textarea.chat-field:focus-visible,
+.gpt-composer textarea:focus,
+.gpt-composer textarea:focus-visible,
+.chat-input-wrap textarea:focus,
+.chat-input-wrap textarea:focus-visible {
+  outline: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.gpt-composer:focus-within,
+.composer-box:focus-within {
+  outline: none;
 }
 
 .btn {

@@ -241,7 +241,11 @@
             <section class="guides-cta" aria-labelledby="guides-cta-heading">
                 <h2 id="guides-cta-heading">Ведите журнал в Lab-Journal</h2>
                 <p>OCR, ИИ-агент и отчёт DOCX/PDF - Free 0&nbsp;₽, Pro 319&nbsp;₽/мес.</p>
+                {% if session_user %}
+                <a href="{{ base_path }}/dashboard?user={{ session_user }}">Открыть кабинет</a>
+                {% else %}
                 <a href="{{ base_path }}/login?mode=register">Начать бесплатно</a>
+                {% endif %}
             </section>
         </main>
         {% include 'public_site_footer.html' %}

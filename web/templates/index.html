@@ -1013,8 +1013,8 @@
                 <a href="{{ base_path }}/dashboard?user={{ session_user }}" class="btn-trial-primary rounded-full px-4 py-2 text-xs sm:text-sm no-underline">Кабинет · {{ session_user }}</a>
                 {% else %}
                 <a href="{{ base_path }}/login" class="liquid-glass rounded-full px-4 py-2 text-xs text-white transition-colors hover:bg-white/10 sm:text-sm">Вход</a>
-                {% endif %}
                 <a href="{{ base_path }}/login?mode=register" class="rounded-full px-4 py-2 text-xs font-semibold transition-colors sm:text-sm btn-trial-primary">Начать бесплатно</a>
+                {% endif %}
                 <a href="{{ base_path }}/#vozmozhnosti" class="liquid-glass rounded-full px-4 py-2 text-xs text-white transition-colors hover:bg-white/10 sm:text-sm">Возможности</a>
                 <a href="{{ base_path }}/#ceny" class="liquid-glass rounded-full px-4 py-2 text-xs text-white transition-colors hover:bg-white/10 sm:text-sm">Цены</a>
                 <a href="{{ base_path }}/guides/" class="liquid-glass rounded-full px-4 py-2 text-xs text-white transition-colors hover:bg-white/10 sm:text-sm">Статьи</a>
@@ -1603,7 +1603,11 @@
             <li><i data-lucide="check"></i> Отчёты DOCX / PDF</li>
             <li><i data-lucide="check"></i> Без ИИ-агента</li>
           </ul>
+          {% if session_user %}
+          <a class="plan-cta ghost" href="{{ base_path }}/dashboard?user={{ session_user }}">Открыть кабинет</a>
+          {% else %}
           <a class="plan-cta ghost" href="{{ base_path }}/login?mode=register">Начать бесплатно</a>
+          {% endif %}
         </article>
 
         <article class="plan-card featured" role="listitem">
@@ -1618,7 +1622,11 @@
             <li><i data-lucide="check"></i> Презентации из отчёта</li>
             <li><i data-lucide="check"></i> Друзья, чаты, 20 ГБ</li>
           </ul>
+          {% if session_user %}
+          <a class="plan-cta" href="{{ base_path }}/pricing?user={{ session_user }}">Оформить Pro</a>
+          {% else %}
           <a class="plan-cta" href="{{ base_path }}/login?mode=register&amp;plan=pro">Оформить Pro</a>
+          {% endif %}
         </article>
 
         <article class="plan-card" role="listitem">
@@ -1639,7 +1647,11 @@
 
       <div class="pricing-foot">
         <p>Подробнее: <a href="{{ base_path }}/guides/kak-oformit-otchet-laboratornoy/">оформление отчёта</a>, <a href="{{ base_path }}/guides/vyvod-laboratornoy-raboty/">вывод к лабораторной</a>.</p>
+        {% if session_user %}
+        <a class="pricing-cta-link" href="{{ base_path }}/dashboard?user={{ session_user }}">В кабинет →</a>
+        {% else %}
         <a class="pricing-cta-link" href="{{ base_path }}/login?mode=register">Начать с Free →</a>
+        {% endif %}
                     </div>
       <p class="pricing-note">Публичные тарифы ООО «Антикусь». Цены в рублях, НДС не облагается. Дата: 12 ноября 2026 г.</p>
                         </div>
@@ -1661,9 +1673,13 @@
     </section>
 
     <section class="sec-light relative px-6 z-10 sec-break final-cta" aria-labelledby="final-cta-heading">
-        <h2 id="final-cta-heading" class="sr-only">Начать бесплатно</h2>
+        <h2 id="final-cta-heading" class="sr-only">{% if session_user %}Открыть кабинет{% else %}Начать бесплатно{% endif %}</h2>
         <p>Free - 0&nbsp;₽ без карты. Pro - 319&nbsp;₽/мес с агентом. LabOS - обсудим.</p>
+        {% if session_user %}
+        <a href="{{ base_path }}/dashboard?user={{ session_user }}">Открыть кабинет <i data-lucide="arrow-right" class="w-5 h-5"></i></a>
+        {% else %}
         <a href="{{ base_path }}/login?mode=register">Начать бесплатно <i data-lucide="arrow-right" class="w-5 h-5"></i></a>
+        {% endif %}
     </section>
 
     <!-- COMPANY FOOTER -->

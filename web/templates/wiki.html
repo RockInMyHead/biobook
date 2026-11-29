@@ -23,11 +23,19 @@
         </a>
         <h1 class="text-3xl md:text-4xl font-heading tracking-tight">Внутренняя Wiki</h1>
         <p class="text-sm mt-1" style="color: var(--text-muted);">{{ exp.name }} · {{ pages|length }} страниц</p>
+        <p class="text-xs mt-2 max-w-xl" style="color: var(--text-muted);">
+            Wiki-агент в фоне собирает сводку из заметок этапов и чата с ассистентом в лабораторном журнале.
+        </p>
     </div>
     {% if is_owner or viewing_user %}
-    <button onclick="openNewPageModal()" class="font-bold py-2.5 px-5 rounded-full transition-colors text-sm" style="background: var(--primary); color: var(--primary-fg);">
-        <i data-lucide="plus" class="w-4 h-4 inline mr-1"></i>Новая страница
-    </button>
+    <div class="flex flex-wrap gap-2">
+        <button type="button" id="wikiAgentSyncBtn" onclick="syncWikiAgent()" class="py-2.5 px-5 rounded-full transition-colors text-sm" style="border: 1px solid var(--glass-border); color: var(--text-main); background: var(--glass-bg); cursor: pointer;">
+            <i data-lucide="sparkles" class="w-4 h-4 inline mr-1"></i>Обновить Wiki-агент
+        </button>
+        <button onclick="openNewPageModal()" class="font-bold py-2.5 px-5 rounded-full transition-colors text-sm" style="background: var(--primary); color: var(--primary-fg);">
+            <i data-lucide="plus" class="w-4 h-4 inline mr-1"></i>Новая страница
+        </button>
+    </div>
     {% endif %}
 </div>
 
@@ -36,7 +44,10 @@
     {% for page in pages %}
     <a href="{{ base_path }}/experiment/{{ user }}/{{ exp.id }}/wiki/{{ page.id }}" class="wiki-page-item liquid-glass rounded-xl p-5 no-underline flex flex-col" style="color: var(--text-main); border-color: var(--glass-border);">
         <div class="flex items-start justify-between gap-3">
-            <h3 class="text-lg font-heading font-semibold">{{ page.title }}</h3>
+            <h3 class="text-lg font-heading font-semibold">
+                {{ page.title }}
+                {% if page.title == wiki_agent_title %}<span class="text-[10px] uppercase tracking-wider ml-2 px-2 py-0.5 rounded-full" style="background: rgba(14,116,144,0.15); color: var(--primary);">агент</span>{% endif %}
+            </h3>
             <i data-lucide="chevron-right" class="w-4 h-4 flex-shrink-0 mt-1" style="color: var(--text-muted);"></i>
         </div>
         {% if page.content %}
@@ -93,7 +104,37 @@
 <script>
     const BASE_PATH = '{{ base_path }}';
     const EXP_ID = '{{ exp.id }}';
-    const USER = '{{ viewing_user or user }}';
+    const USER = '{{ user }}';
+
+    async function syncWikiAgent() {
+        const btn = document.getElementById('wikiAgentSyncBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Сбор сводки…'; }
+        try {
+            const resp = await fetch(`${BASE_PATH}/api/wiki/agent/sync`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({exp_id: EXP_ID}),
+            });
+            const data = await resp.json();
+            if (data.ok && !data.skipped) {
+                window.location.reload();
+                return;
+            }
+            if (data.skipped) {
+                alert('Пока нечего собирать: добавьте заметки в этапах или пообщайтесь с ассистентом в журнале.');
+            } else {
+                alert(data.error || 'Не удалось обновить Wiki-агент');
+            }
+        } catch (e) {
+            alert('Ошибка сети');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i data-lucide="sparkles" class="w-4 h-4 inline mr-1"></i>Обновить Wiki-агент';
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+            }
+        }
+    }
 
     function openNewPageModal() {
         document.getElementById('newPageModal').classList.add('active');

@@ -203,8 +203,19 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(404, member.get(route).status_code)
         self.assertEqual(404, member.get(self.prefix + "/api/node/version/list",
                                        params={"exp_id": exp, "node_id": node}).status_code)
-        self.assertEqual(302, owner.post(self.prefix + f"/experiment/owner/{exp}/toggle_public",
-                                          follow_redirects=False).status_code)
+        bad = owner.post(
+            self.prefix + f"/experiment/owner/{exp}/toggle_public",
+            data={"password": "wrong-password"},
+            follow_redirects=False,
+        )
+        self.assertEqual(302, bad.status_code)
+        self.assertIn("public_error=wrong_password", bad.headers.get("location", ""))
+        ok = owner.post(
+            self.prefix + f"/experiment/owner/{exp}/toggle_public",
+            data={"password": self.password},
+            follow_redirects=False,
+        )
+        self.assertEqual(302, ok.status_code)
         listing = guest.get(self.prefix + f"/share/{exp}")
         self.assertEqual(200, listing.status_code)
         href = f"{self.prefix}/share/{exp}/node/{node}"
@@ -237,7 +248,10 @@ class AuditRegressions(unittest.TestCase):
             self.assertEqual(before + 12 + len(fixture.getvalue()), self.m._user_storage_bytes("owner", db))
         guest = self.request()
         publish = self.prefix + f"/experiment/owner/{exp}/toggle_public"
-        self.assertEqual(302, owner.post(publish, follow_redirects=False).status_code)
+        self.assertEqual(
+            302,
+            owner.post(publish, data={"password": self.password}, follow_redirects=False).status_code,
+        )
         self.assertEqual(404, guest.get(url).status_code)
         self.assertEqual(200, owner.post(self.prefix + "/api/node/save", json={
             "exp_id": exp, "node_id": node, "html": f'<img src="{url}" alt="Fixture">', "revision": 0,
@@ -329,6 +343,101 @@ class AuditRegressions(unittest.TestCase):
         result = observer.get(self.prefix + "/api/users/search", params={"q": "owner"})
         self.assertEqual(200, result.status_code)
         self.assertEqual([{"username": "owner"}], result.json()["users"])
+
+    def test_experiment_file_inline_preview(self):
+        owner = self.request("owner")
+        exp, _node, _route = self.experiment(owner)
+        fixture = io.BytesIO()
+        Image.new("RGB", (4, 4), color=(10, 20, 30)).save(fixture, format="JPEG")
+        upload = owner.post(
+            self.prefix + f"/api/experiment/{exp}/files/upload",
+            files={"file": ("preview.jpg", fixture.getvalue(), "image/jpeg")},
+        )
+        self.assertEqual(200, upload.status_code)
+        file_id = upload.json()["file_id"]
+        meta = owner.get(self.prefix + f"/api/experiment/{exp}/files/{file_id}/preview")
+        self.assertEqual(200, meta.status_code)
+        self.assertEqual("image", meta.json()["kind"])
+        view = owner.get(self.prefix + f"/api/experiment/{exp}/files/{file_id}/view")
+        self.assertEqual(200, view.status_code)
+        self.assertIn("image/", view.headers.get("content-type", ""))
+
+        docx_buf = io.BytesIO()
+        doc = Document()
+        doc.add_paragraph("Замечания сайт")
+        doc.save(docx_buf)
+        docx_buf.seek(0)
+        doc_upload = owner.post(
+            self.prefix + f"/api/experiment/{exp}/files/upload",
+            files={
+                "file": (
+                    "remark.docx",
+                    docx_buf.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+        )
+        self.assertEqual(200, doc_upload.status_code)
+        doc_id = doc_upload.json()["file_id"]
+        doc_preview = owner.get(self.prefix + f"/api/experiment/{exp}/files/{doc_id}/preview")
+        self.assertEqual(200, doc_preview.status_code)
+        self.assertEqual("docx", doc_preview.json()["kind"])
+        self.assertIn("Замечания", doc_preview.json()["html"])
+
+    def test_wiki_page_routes_crud_and_agent_sync(self):
+        owner = self.request("owner")
+        exp, node, _route = self.experiment(owner)
+        wiki_hub = f"{self.prefix}/experiment/owner/{exp}/wiki"
+        self.assertEqual(200, owner.get(wiki_hub).status_code)
+        self.assertIn("Внутренняя Wiki", owner.get(wiki_hub).text)
+        self.assertIn("Wiki-агент", owner.get(wiki_hub).text)
+
+        manual = owner.post(
+            self.prefix + "/api/wiki/save",
+            json={"exp_id": exp, "title": "Протокол", "content": "# Шаги\n\n1. Взвесить образец."},
+        )
+        self.assertEqual(200, manual.status_code)
+        page_id = manual.json()["page_id"]
+        wiki_view = f"{self.prefix}/experiment/owner/{exp}/wiki/{page_id}"
+        self.assertEqual(200, owner.get(wiki_view).status_code)
+        self.assertIn("Протокол", owner.get(wiki_view).text)
+
+        listing = owner.get(self.prefix + f"/api/experiment/{exp}/wiki/pages")
+        self.assertEqual(200, listing.status_code)
+        titles = {p["title"] for p in listing.json()["pages"]}
+        self.assertIn("Протокол", titles)
+
+        with self.m.SessionLocal() as db:
+            notes = db.query(self.m.NodeNotesDB).filter_by(exp_id=exp, node_id=node).first()
+            if not notes:
+                notes = self.m.NodeNotesDB(
+                    id="notes01", exp_id=exp, node_id=node, notes_html="<p>m = 2,5 г</p>", chat_history=[]
+                )
+                db.add(notes)
+            notes.chat_history = [
+                {"role": "user", "content": "Зафиксируй массу навески"},
+                {"role": "assistant", "content": "Масса 2,5 г записана в журнал."},
+            ]
+            db.commit()
+
+        stub = "## Цель\n\nОпределить массу.\n\n## Ключевые данные\n\nm = 2,5 г"
+        with mock.patch.object(self.m, "wiki_agent_llm_markdown", return_value=self.m.WIKI_AGENT_MARKER + "\n" + stub):
+            sync = owner.post(self.prefix + "/api/wiki/agent/sync", json={"exp_id": exp})
+        self.assertEqual(200, sync.status_code)
+        body = sync.json()
+        self.assertTrue(body.get("ok"))
+        self.assertFalse(body.get("skipped"))
+        agent_page_id = body["page_id"]
+
+        agent_url = f"{self.prefix}/experiment/owner/{exp}/wiki/{agent_page_id}"
+        self.assertEqual(200, owner.get(agent_url).status_code)
+        self.assertIn(self.m.WIKI_AGENT_TITLE, owner.get(agent_url).text)
+
+        empty_sync = owner.post(self.prefix + "/api/wiki/agent/sync", json={"exp_id": "missing"})
+        self.assertEqual(404, empty_sync.status_code)
+
+        member = self.request("member")
+        self.assertEqual(404, member.get(wiki_hub).status_code)
 
 
 if __name__ == "__main__":

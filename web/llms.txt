@@ -19,6 +19,11 @@ Lab-Journal принадлежит ООО «АНТИКУСЬ». Прежние �
 - [Оформление лабораторной работы](https://labjournal.tech/guides/oformlenie-laboratornoy-raboty-trebovaniya-primer/): ГОСТ как ориентир, методичка важнее
 - [Журнал лабораторных работ](https://labjournal.tech/guides/zhurnal-laboratornyh-rabot-chto-pisat-oformit/)
 - [Оформление лабораторного журнала](https://labjournal.tech/guides/oformlenie-laboratornogo-zhurnala-gost-kafedra/)
+- [Фото в лабораторном журнале](https://labjournal.tech/guides/foto-v-laboratornom-zhurnale-snimki-ocr/): снимки приборов, подписи, OCR
+- [Электронный лабораторный журнал для студента](https://labjournal.tech/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/): старт, ELN, чек-лист
+- [Протокол лабораторного опыта](https://labjournal.tech/guides/protokol-laboratornogo-opyta-kak-zapolnit/): структура, заполнение, отличие от отчёта
+- [Расчёты и погрешность](https://labjournal.tech/guides/raschety-pogreshnost-laboratornaya-zhurnal/): формулы, единицы, таблица в журнале
+- [Голосовой ввод в журнале](https://labjournal.tech/guides/golosovoy-vvod-laboratornyy-zhurnal-diktovka/): диктовка у стенда, проверка текста, связка с фото
 
 ## Optional
 

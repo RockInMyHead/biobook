@@ -38,25 +38,22 @@ def is_russian_email(email: str) -> bool:
     return any(domain.endswith(d) for d in russian_domains)
 
 
+from services.experiment_graph import ExperimentGraphScopePolicy
+from services.password_hasher import PasswordHasher
+from services.telegram_inbound import TelegramInboundPolicy
+from services.yookassa_webhook import YooKassaWebhookService
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
+
+_PASSWORD_HASHER = PasswordHasher()
+_GRAPH_SCOPE = ExperimentGraphScopePolicy()
+
+
 def hash_password(password: str) -> str:
-    salt = hashlib.sha256(os.urandom(60)).hexdigest().encode('ascii')
-    pwdhash = hashlib.pbkdf2_hmac('sha512', password.encode('utf-8'), salt, 100000)
-    pwdhash = binascii.hexlify(pwdhash)
-    return (salt + pwdhash).decode('ascii')
+    return _PASSWORD_HASHER.hash(password)
+
 
 def verify_password(stored_password: str, provided_password: str) -> bool:
-    if len(stored_password) < 64:
-        return stored_password == provided_password # legacy fallback
-    salt = stored_password[:64].encode('ascii')
-    stored_hash = stored_password[64:]
-    pwdhash = hashlib.pbkdf2_hmac('sha512', provided_password.encode('utf-8'), salt, 100000)
-    pwdhash = binascii.hexlify(pwdhash).decode('ascii')
-    return pwdhash == stored_hash
-
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, Session
-
-# Database setup
+    return _PASSWORD_HASHER.verify(stored_password, provided_password)
 DATABASE_DIR = "./data"
 UPLOADS_DIR = "./data/uploads"
 KERNEL_OUTPUT_ROOT = os.path.join(DATABASE_DIR, "kernel_outputs")
@@ -94,7 +91,9 @@ OCR_VISION_MODEL = (
 )
 OCR_VISION_MODELS_EXTRA = os.environ.get("OCR_VISION_MODELS", "").strip()
 TG_BOT_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
-TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()  # comma-separated
+TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
+TG_WEBHOOK_SECRET = os.environ.get("TG_WEBHOOK_SECRET", "").strip()
+_TELEGRAM_INBOUND = TelegramInboundPolicy(TG_WEBHOOK_SECRET)
 TG_HTTP_PROXY = (
     os.environ.get("TG_HTTP_PROXY", "").strip()
     or os.environ.get("AI_HTTP_PROXY", "").strip()
@@ -109,7 +108,6 @@ _TG_POLLER_STARTED = False
 _TG_LOG = logging.getLogger("uvicorn.error.telegram")
 _TG_JOURNAL_SIZE = 500
 
-# YooKassa (Pro subscription — one month = 319 ₽)
 YOOKASSA_SHOP_ID = (os.environ.get("YOOKASSA_SHOP_ID") or "").strip()
 YOOKASSA_SECRET_KEY = (os.environ.get("YOOKASSA_SECRET_KEY") or "").strip()
 YOOKASSA_RETURN_URL = (
@@ -1315,6 +1313,9 @@ def _tg_handle_update(update: dict, *, source: str) -> None:
     if chat_id is None:
         return
     chat_id = str(chat_id)
+    configured = set(_tg_configured_chat_ids())
+    if not _TELEGRAM_INBOUND.accepts_chat_for_source(source, chat_id, configured):
+        return
     text = (msg.get("text") or "").strip()
     command = text.lower().split()
     name = command[0].split("@", 1)[0] if command else ""
@@ -1595,6 +1596,13 @@ def _apply_succeeded_yoo_payment(db: Session, payment: dict) -> bool:
     return True
 
 
+_YOOKASSA_WEBHOOK = YooKassaWebhookService(
+    is_configured=yookassa_configured,
+    fetch_payment=lambda pid: _yookassa_request("GET", f"/payments/{pid}"),
+    apply_succeeded=_apply_succeeded_yoo_payment,
+)
+
+
 def sync_user_plan_effective(user: UserDB, db: Session) -> str:
     """If trial/subscription end date passed, move user back to free."""
     plan = (getattr(user, "plan", None) or "free").strip() or "free"
@@ -1677,7 +1685,9 @@ def _plan_context(request: Request):
         end = _parse_iso_dt(expires)
         if end and end > datetime.datetime.now():
             label = f"{label} · до {end.strftime('%d.%m.%Y')}"
+    auth_user = getattr(request.state, "auth_user", None) or ""
     return {
+        "session_user": auth_user,
         "user_plan": plan,
         "plan_label": label,
         "plan_expires_at": expires,
@@ -2799,6 +2809,91 @@ GUIDE_ARTICLES: dict[str, dict] = {
         "hero_image": "guide-zhurnal-gost-hero.jpg",
         "body_html": "",
     },
+    "foto-v-laboratornom-zhurnale-snimki-ocr": {
+        "slug": "foto-v-laboratornom-zhurnale-snimki-ocr",
+        "h1": "Фото в лабораторном журнале",
+        "h1_em": "снимки приборов и OCR",
+        "kicker": "// Фото и OCR",
+        "seo_title": "Фото в лабораторном журнале: снимки приборов, OCR и отчёт",
+        "title": "Фото в лабораторном журнале: снимки приборов и OCR",
+        "description": "Как фотографировать показания прибора и рукопись для лабораторного журнала: свет, подписи, OCR в Lab-Journal и подготовка иллюстраций к отчёту. Чек-лист для студентов.",
+        "published": "2026-11-29",
+        "updated": "2026-11-29",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-foto-zhurnal-hero.jpg",
+        "mid_image": "guide-foto-zhurnal-ocr-tips.jpg",
+        "mid_image_caption": "Ровный свет и фокус на цифрах — и отчёт, и OCR читают снимок без сюрпризов.",
+        "mid_image_after_h2": "kak-snimat",
+        "body_html": "",
+    },
+    "elektronnyy-laboratornyy-zhurnal-dlya-studenta": {
+        "slug": "elektronnyy-laboratornyy-zhurnal-dlya-studenta",
+        "h1": "Электронный лабораторный журнал",
+        "h1_em": "для студента: с чего начать",
+        "kicker": "// ELN для учёбы",
+        "seo_title": "Электронный лабораторный журнал для студента: с чего начать",
+        "title": "Электронный лабораторный журнал для студента",
+        "description": "Как студенту начать вести электронный лабораторный журнал: этапы опыта, фото и OCR, отличие от тетради и Word, требования кафедры и чек-лист первой недели в Lab-Journal.",
+        "published": "2026-11-29",
+        "updated": "2026-11-29",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-eln-student-hero.jpg",
+        "mid_image": "guide-eln-student-compare.jpg",
+        "mid_image_caption": "Структура этапов в электронном журнале упрощает поиск и экспорт отчёта.",
+        "mid_image_after_h2": "bumaga-word-eln",
+        "body_html": "",
+    },
+    "protokol-laboratornogo-opyta-kak-zapolnit": {
+        "slug": "protokol-laboratornogo-opyta-kak-zapolnit",
+        "h1": "Протокол лабораторного опыта",
+        "h1_em": "как заполнять",
+        "kicker": "// Протокол и отчёт",
+        "seo_title": "Протокол лабораторного опыта: как заполнять и оформить",
+        "title": "Протокол лабораторного опыта: как заполнять",
+        "description": "Структура протокола лабораторного опыта для студента: шапка, ход работы, таблица данных, отличие от отчёта, типичные ошибки и ведение в электронном журнале Lab-Journal.",
+        "published": "2026-11-29",
+        "updated": "2026-11-29",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-protokol-opyta-hero.jpg",
+        "mid_image": "guide-protokol-opyta-steps.jpg",
+        "mid_image_caption": "Протокол — по шагам от цели к сырым данным; отчёт собирают из проверенных записей.",
+        "mid_image_after_h2": "struktura",
+        "body_html": "",
+    },
+    "raschety-pogreshnost-laboratornaya-zhurnal": {
+        "slug": "raschety-pogreshnost-laboratornaya-zhurnal",
+        "h1": "Расчёты и погрешность",
+        "h1_em": "в лабораторной работе",
+        "kicker": "// Метрология в журнале",
+        "seo_title": "Расчёты и погрешность в лабораторной работе: как оформить",
+        "title": "Расчёты и погрешность в лабораторной работе",
+        "description": "Как записывать расчёты и погрешность в журнале лабораторной: формула, подстановка, единицы, таблица измерений, ошибки студентов и электронный журнал Lab-Journal.",
+        "published": "2026-11-29",
+        "updated": "2026-11-29",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-pogreshnost-hero.jpg",
+        "mid_image": "guide-pogreshnost-graph.jpg",
+        "mid_image_caption": "Погрешность связывают с сырыми измерениями — не только с итогом в отчёте.",
+        "mid_image_after_h2": "pogreshnost",
+        "body_html": "",
+    },
+    "golosovoy-vvod-laboratornyy-zhurnal-diktovka": {
+        "slug": "golosovoy-vvod-laboratornyy-zhurnal-diktovka",
+        "h1": "Голосовой ввод в лабораторном журнале",
+        "h1_em": "диктовка записей у стенда",
+        "kicker": "// Голос и журнал",
+        "seo_title": "Голосовой ввод в лабораторном журнале: диктовка для студента",
+        "title": "Голосовой ввод в лабораторном журнале: диктовка записей",
+        "description": "Как студенту диктовать записи в лабораторный журнал у стенда: когда уместен голос, единицы и цифры, ошибки расшифровки, безопасность в аудитории и диктовка в Lab-Journal.",
+        "published": "2026-11-29",
+        "updated": "2026-11-29",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-golos-zhurnal-hero.jpg",
+        "mid_image": "guide-golos-zhurnal-diktovka.jpg",
+        "mid_image_caption": "Голос — для хода опыта; цифры с приборов лучше дублировать фото или таблицей.",
+        "mid_image_after_h2": "kak-diktovat",
+        "body_html": "",
+    },
 }
 
 MARKETING_PAGES: dict[str, dict] = {
@@ -3258,9 +3353,10 @@ async def api_labos_lead(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/api/tg/webhook")
 async def api_tg_webhook(request: Request):
-    """Optional Telegram webhook (HTTPS). Long-poller is primary on this host."""
     if not TG_BOT_TOKEN:
         return JSONResponse({"ok": False}, status_code=503)
+    if not _TELEGRAM_INBOUND.allows_webhook(request.headers):
+        return JSONResponse({"ok": False, "error": "Forbidden"}, status_code=403)
     try:
         body = await request.json()
     except Exception:
@@ -3331,6 +3427,8 @@ async def login(username: str = Form(...), password: str = Form(...), request: R
         return RedirectResponse(url=f"{BASE_PATH}/login?error=UseYandexLogin", status_code=302)
     if not verify_password(user.password, password):
         return RedirectResponse(url=f"{BASE_PATH}/login?error=WrongPassword", status_code=302)
+    if _PASSWORD_HASHER.is_legacy_storage(user.password or ""):
+        user.password = hash_password(password)
     user.last_login = datetime.datetime.now().isoformat()
     db.commit()
     ip = request.client.host if request else ""
@@ -3785,8 +3883,8 @@ async def create_experiment(
             notes_html=(
                 f"<h2>{_html.escape(first.get('title') or '')}</h2>"
                 f"<p>{_html.escape(first.get('content') or '')}</p>"
-                "<p><em>Подсказка: добавьте фото кнопкой «Фото», распознайте текст кнопкой «OCR», "
-                "экспортируйте отчёт в DOCX/PDF.</em></p>"
+                "<p class=\"starter-hint\"><em>Подсказка: добавьте фото кнопкой «Фото» — "
+                "после загрузки можно распознать текст; экспорт отчёта — DOCX/PDF.</em></p>"
             ),
             chat_history=[],
         ))
@@ -3810,6 +3908,7 @@ async def experiment_detail(request: Request, user: str, exp_id: str, viewing_us
         if exp.is_public == "true":
             return RedirectResponse(url=f"{BASE_PATH}/share/{exp.id}", status_code=302)
         raise HTTPException(404, "Эксперимент не найден.")
+    public_error = (request.query_params.get("public_error") or "").strip()
     return templates.TemplateResponse(
         request, "experiment_detail.html",
         {
@@ -3819,6 +3918,7 @@ async def experiment_detail(request: Request, user: str, exp_id: str, viewing_us
             "is_owner": True,
             "fr_status": "none",
             "active_page": "dashboard",
+            "public_error": public_error,
         }
     )
 
@@ -3980,23 +4080,21 @@ def _strength_label(strength: float) -> str:
 
 @app.get("/api/experiments/graph")
 async def experiments_graph(
+    request: Request,
     user: str,
-    scope: str = "all",
+    scope: str = "mine",
     db: Session = Depends(get_db),
 ):
-    """
-    Production knowledge graph.
-    scope:
-      - mine: only current user's experiments
-      - network: user + accepted friends (all their exps) + public others
-      - all: everything in DB (admin-style overview)
-    """
     if not EXPERIMENT_GRAPH_ENABLED:
         return JSONResponse({"nodes": [], "links": [], "meta": {"disabled": True}})
 
-    scope = (scope or "all").lower()
-    if scope not in ("mine", "network", "all"):
-        scope = "all"
+    session_user = get_session_username(request)
+    if not session_user:
+        return JSONResponse({"ok": False, "error": "LoginRequired"}, status_code=401)
+    if user != session_user and not admin_required(request):
+        return JSONResponse({"ok": False, "error": "Forbidden"}, status_code=403)
+    user = session_user
+    scope = _GRAPH_SCOPE.resolve(scope, is_admin=admin_required(request))
 
     friend_ids = set()
     if scope in ("network", "all"):
@@ -4366,25 +4464,12 @@ async def create_pro_payment(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/api/billing/yookassa-webhook")
 async def yookassa_webhook(request: Request, db: Session = Depends(get_db)):
-    """HTTP-уведомления ЮKassa: payment.succeeded → Pro."""
     try:
         body = await request.json()
     except Exception:
         return Response(status_code=400)
-    event = str(body.get("event") or "")
-    obj = body.get("object") or {}
-    if event == "payment.succeeded" or (isinstance(obj, dict) and obj.get("status") == "succeeded"):
-        pid = str(obj.get("id") or "").strip()
-        if pid and yookassa_configured():
-            try:
-                payment = _yookassa_request("GET", f"/payments/{pid}")
-            except Exception:
-                payment = obj if isinstance(obj, dict) else {}
-            try:
-                _apply_succeeded_yoo_payment(db, payment if isinstance(payment, dict) else obj)
-            except Exception:
-                pass
-    # Always 200 so YooKassa stops retrying on business-level no-ops
+    if isinstance(body, dict):
+        _YOOKASSA_WEBHOOK.handle(db, body)
     return Response(status_code=200)
 
 
@@ -6632,6 +6717,18 @@ def _extract_python_fences(text: str) -> list[str]:
     return blocks
 
 
+def _extract_generic_code_fences(text: str) -> list[str]:
+    """Fence blocks without language tag (models often omit python)."""
+    blocks: list[str] = []
+    for m in re.finditer(r"```\s*\n(.*?)```", text or "", re.DOTALL):
+        body = (m.group(1) or "").strip()
+        if not body or body.startswith("{"):
+            continue
+        if re.search(r"(?m)^\s*(def |class |import |for |while |if __name__)", body):
+            blocks.append(body)
+    return blocks
+
+
 def _user_wants_notebook_change(user_message: str) -> bool:
     """True only when the user explicitly asks to put code/HTML into the notebook."""
     u = (user_message or "").lower()
@@ -6642,11 +6739,37 @@ def _user_wants_notebook_change(user_message: str) -> bool:
         "вставь код", "вставить код", "добавь код", "добавить код",
         "добавь ячейк", "вставь ячейк", "в блокнот код", "ячейку кода",
         "добавь таблиц", "вставь таблиц", "edit_document",
+        "в блокноте", "в блокнот", "в ячейку", "в запис",
+        "вставь в блокнот", "вставь туда", "положи в блокнот", "напиши в блокнот",
+        "insert in notebook", "into the notebook",
     )
-    return any(k in u for k in explicit)
+    if any(k in u for k in explicit):
+        return True
+    # Короткие уточнения после объяснения алгоритма
+    if len(u) < 64 and re.search(r"в\s+блокнот", u):
+        return True
+    return False
 
 
-def _parse_assistant_notebook_actions(msg: str, user_message: str = "") -> tuple[str, dict]:
+def _augment_notebook_followup(user_message: str) -> str:
+    """Nudge the model when the user asks to move prior explanation into the notebook."""
+    if not _user_wants_notebook_change(user_message):
+        return user_message
+    if len((user_message or "").strip()) > 120:
+        return user_message
+    return (
+        f"{user_message.strip()}\n\n"
+        "[Напоминание ассистенту: нужна рабочая Python-ячейка в блокноте. "
+        "Верни полный код только внутри [INSERT_CODE]...[/INSERT_CODE] (без markdown ```). "
+        "Кратко в чате — что сделал; не пиши «вставил», если тега нет.]"
+    )
+
+
+def _parse_assistant_notebook_actions(
+    msg: str,
+    user_message: str = "",
+    history: list | None = None,
+) -> tuple[str, dict]:
     """Extract notebook edit actions from the model reply."""
     reply = msg or ""
     actions: dict = {}
@@ -6686,10 +6809,19 @@ def _parse_assistant_notebook_actions(msg: str, user_message: str = "") -> tuple
         actions = {}
 
     if not actions and _user_wants_notebook_change(user_message):
-        blocks = _extract_python_fences(reply)
+        blocks = _extract_python_fences(reply) or _extract_generic_code_fences(reply)
+        if not blocks and history:
+            for h in reversed(history):
+                if h.get("role") != "assistant":
+                    continue
+                prior = h.get("content") or ""
+                blocks = _extract_python_fences(prior) or _extract_generic_code_fences(prior)
+                if blocks:
+                    reply = (reply.strip() + "\n\nВзял код из предыдущего ответа и добавил в блокнот.").strip()
+                    break
         if blocks:
-            actions["insert_code"] = max(blocks, key=len)
-            reply = re.sub(r"```(?:python|py)\s*\n.*?```", "", reply, count=1, flags=re.DOTALL | re.IGNORECASE).strip()
+            actions["insert_code"] = _strip_code_fences(max(blocks, key=len))
+            reply = re.sub(r"```[\s\S]*?```", "", reply, count=1, flags=re.DOTALL).strip()
 
     if actions and not reply.strip():
         if actions.get("insert_code"):
@@ -6786,8 +6918,11 @@ async def chat_with_ai(request: Request, db: Session = Depends(get_db)):
         "По умолчанию отвечай ТОЛЬКО в чате: кратко, по делу, без вставки в блокнот. "
         "НЕ используй [INSERT_CODE], [EDIT_CODE_CELL], [EDIT_DOCUMENT], [APPEND_DOCUMENT], "
         "пока пользователь ЯВНО не попросит вставить/добавить/изменить код или текст в блокноте "
-        "(формулировки вроде «вставь код», «добавь ячейку», «добавь таблицу в блокнот»).\n"
-        "Вопросы, объяснения, советы, проверка текста, «что дальше», приветствия — только текст в чате, без тегов.\n\n"
+        "(формулировки вроде «вставь код», «добавь ячейку», «в блокноте», «вставь в блокнот», "
+        "«добавь таблицу в блокнот»).\n"
+        "Вопросы, объяснения, советы, проверка текста, «что дальше», приветствия — только текст в чате, без тегов.\n"
+        "Если пользователь сначала просит алгоритм/код, а потом коротко пишет «в блокноте» / «вставь туда» — "
+        "это явная просьба вставить: дай рабочий Python в [INSERT_CODE], а не псевдокод.\n\n"
         "Если пользователь ЯВНО просит изменить блокнот:\n"
         "1) Новый Python-код — [INSERT_CODE]...[/INSERT_CODE] (без markdown ``` и без HTML-тегов).\n"
         "2) Правка ячейки N — [EDIT_CODE_CELL:N]...[/EDIT_CODE_CELL].\n"
@@ -6809,7 +6944,8 @@ async def chat_with_ai(request: Request, db: Session = Depends(get_db)):
     messages = [{"role": "system", "content": system_prompt}]
     for h in history[-20:]:  # Keep recent history
         messages.append({"role": h["role"], "content": h["content"]})
-    messages.append({"role": "user", "content": user_message})
+    api_user_message = _augment_notebook_followup(user_message)
+    messages.append({"role": "user", "content": api_user_message})
 
     if not AI_API_KEY or not AI_API_URL or not AI_CHAT_MODEL:
         assistant_msg = "AI‑ассистент не настроен на сервере (нет переменных окружения AI_API_KEY/AI_API_URL/AI_CHAT_MODEL)."
@@ -6853,13 +6989,16 @@ async def chat_with_ai(request: Request, db: Session = Depends(get_db)):
             assistant_msg = format_ai_request_error(e)
             tg_notify_ai_issue("chat", assistant_msg, exception=e)
 
-    assistant_msg, notebook_actions = _parse_assistant_notebook_actions(assistant_msg, user_message)
+    assistant_msg, notebook_actions = _parse_assistant_notebook_actions(
+        assistant_msg, user_message, history=history
+    )
 
     # Save to history
     history.append({"role": "user", "content": user_message})
     history.append({"role": "assistant", "content": assistant_msg})
     notes.chat_history = history
     db.commit()
+    schedule_wiki_agent_refresh(exp_id, session_user)
 
     return JSONResponse({
         "reply": assistant_msg,
@@ -7197,6 +7336,187 @@ async def autocomplete_code(request: Request, db: Session = Depends(get_db)):
     return JSONResponse({"completion": completion})
 
 
+# ── Wiki agent (auto summary from nodes + lab chat) ──
+
+WIKI_AGENT_MARKER = "<!-- labjournal-wiki-agent -->"
+WIKI_AGENT_TITLE = "Сводка лаборатории (Wiki-агент)"
+WIKI_AGENT_SYSTEM = (
+    "Ты Wiki-агент электронного лабораторного журнала Lab-Journal. "
+    "По заметкам этапов и диалогам с ассистентом составь структурированную wiki-страницу на русском в Markdown. "
+    "Разделы: ## Цель, ## Ход работы, ## Ключевые данные, ## Выводы, ## Открытые вопросы. "
+    "Не выдумывай числа и факты — только из источников. Если данных мало, честно укажи это."
+)
+_wiki_agent_tasks: dict[str, asyncio.Task] = {}
+
+
+def _wiki_page_is_agent(page: WikiPageDB | None) -> bool:
+    if not page:
+        return False
+    if page.title == WIKI_AGENT_TITLE:
+        return True
+    return (page.content or "").startswith(WIKI_AGENT_MARKER)
+
+
+def _experiment_nodes_for_wiki(exp: ExperimentDB) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for level in exp.levels or []:
+        if not isinstance(level, list):
+            continue
+        for node in level:
+            if isinstance(node, dict) and node.get("id"):
+                title = (node.get("title") or node["id"]).strip()
+                out.append((node["id"], title))
+    return out
+
+
+def _html_to_plain_text(html: str, limit: int = 4000) -> str:
+    from bs4 import BeautifulSoup
+
+    text = BeautifulSoup(html or "", "html.parser").get_text("\n", strip=True)
+    if len(text) > limit:
+        return text[:limit] + "\n…"
+    return text
+
+
+def _collect_wiki_agent_context(db: Session, exp: ExperimentDB) -> tuple[str, bool]:
+    parts = [f"Эксперимент: {exp.name or exp.id}"]
+    desc = (getattr(exp, "description", None) or "").strip()
+    if desc:
+        parts.append(f"Описание: {desc[:500]}")
+    has_material = False
+    for node_id, title in _experiment_nodes_for_wiki(exp):
+        notes = (
+            db.query(NodeNotesDB)
+            .filter(NodeNotesDB.exp_id == exp.id, NodeNotesDB.node_id == node_id)
+            .first()
+        )
+        block: list[str] = [f"\n## Этап: {title} (id {node_id})"]
+        if notes and (notes.notes_html or "").strip():
+            plain = _html_to_plain_text(notes.notes_html)
+            if plain:
+                has_material = True
+                block.append(f"Заметки:\n{plain}")
+        history = (notes.chat_history if notes else None) or []
+        if history:
+            has_material = True
+            block.append("Диалог с ассистентом:")
+            for h in history[-16:]:
+                role = h.get("role") or "user"
+                content = (h.get("content") or "").strip()
+                if content:
+                    block.append(f"- {role}: {content[:800]}")
+        if len(block) > 1:
+            parts.extend(block)
+    return "\n".join(parts), has_material
+
+
+def _wiki_agent_fallback_markdown(context: str) -> str:
+    body = context if len(context) <= 12000 else context[:12000] + "\n…"
+    return (
+        f"{WIKI_AGENT_MARKER}\n# {WIKI_AGENT_TITLE}\n\n"
+        "_Авто-сводка по журналу (ИИ не ответил — черновик из источников)._\n\n"
+        f"{body}"
+    )
+
+
+async def wiki_agent_llm_markdown(context: str) -> str | None:
+    if not AI_API_KEY or not AI_API_URL or not AI_CHAT_MODEL:
+        return None
+    msgs = [
+        {"role": "system", "content": WIKI_AGENT_SYSTEM},
+        {"role": "user", "content": f"Источники:\n\n{context[:14000]}"},
+    ]
+    try:
+        async with ai_http_client(timeout=75) as client:
+            resp = await client.post(
+                AI_API_URL,
+                headers={
+                    "Authorization": f"Bearer {AI_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={"model": AI_CHAT_MODEL, "messages": msgs},
+            )
+            try:
+                data = resp.json()
+            except Exception:
+                data = {}
+            if resp.status_code >= 400:
+                err = ""
+                if isinstance(data, dict):
+                    err = data.get("error", {}).get("message") or str(data.get("error", ""))
+                tg_notify_ai_issue("wiki-agent", f"API {resp.status_code}: {err or resp.text[:200]}")
+                return None
+            text = (
+                (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+            ).strip()
+            if not text:
+                return None
+            if not text.startswith(WIKI_AGENT_MARKER):
+                text = f"{WIKI_AGENT_MARKER}\n{text}"
+            return text
+    except Exception as e:
+        tg_notify_ai_issue("wiki-agent", format_ai_request_error(e), exception=e)
+    return None
+
+
+def _wiki_agent_upsert(db: Session, exp_id: str, username: str, markdown: str) -> WikiPageDB:
+    now = datetime.datetime.now().isoformat()
+    page = (
+        db.query(WikiPageDB)
+        .filter(WikiPageDB.exp_id == exp_id, WikiPageDB.title == WIKI_AGENT_TITLE)
+        .first()
+    )
+    if not page:
+        page = WikiPageDB(
+            exp_id=exp_id,
+            title=WIKI_AGENT_TITLE,
+            created_by=username or "wiki-agent",
+        )
+        db.add(page)
+    page.content = markdown
+    page.updated_at = now
+    if not page.created_at:
+        page.created_at = now
+    db.commit()
+    db.refresh(page)
+    return page
+
+
+async def wiki_agent_refresh(exp_id: str, username: str) -> dict:
+    with SessionLocal() as db:
+        exp = db.query(ExperimentDB).filter(ExperimentDB.id == exp_id).first()
+        if not exp:
+            return {"ok": False, "error": "not_found"}
+        context, has_material = _collect_wiki_agent_context(db, exp)
+    if not has_material:
+        return {"ok": True, "skipped": True, "reason": "no_data"}
+    markdown = await wiki_agent_llm_markdown(context)
+    if not markdown:
+        markdown = _wiki_agent_fallback_markdown(context)
+    with SessionLocal() as db:
+        page = _wiki_agent_upsert(db, exp_id, username, markdown)
+        return {"ok": True, "page_id": page.id, "skipped": False}
+
+
+def schedule_wiki_agent_refresh(exp_id: str, username: str) -> None:
+    if not (exp_id and username):
+        return
+
+    async def _debounced() -> None:
+        try:
+            await asyncio.sleep(4)
+            await wiki_agent_refresh(exp_id, username)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            logging.getLogger("uvicorn.error").warning("wiki-agent refresh failed for %s: %s", exp_id, e)
+
+    prev = _wiki_agent_tasks.pop(exp_id, None)
+    if prev and not prev.done():
+        prev.cancel()
+    _wiki_agent_tasks[exp_id] = asyncio.create_task(_debounced())
+
+
 # ── API: Wiki pages for experiment ──
 
 EXPERIMENT_FILES_DIR = os.environ.get(
@@ -7213,6 +7533,7 @@ async def wiki_page(request: Request, user: str, exp_id: str, db: Session = Depe
     if not exp:
         return HTMLResponse("Experiment not found", status_code=404)
     pages = db.query(WikiPageDB).filter(WikiPageDB.exp_id == exp_id).order_by(WikiPageDB.updated_at.desc()).all()
+    pages = sorted(pages, key=lambda p: (0 if _wiki_page_is_agent(p) else 1, -(p.updated_at or p.created_at or "")))
     session_user = get_session_username(request)
     is_owner = session_user == user if session_user else False
     return templates.TemplateResponse(
@@ -7222,6 +7543,7 @@ async def wiki_page(request: Request, user: str, exp_id: str, db: Session = Depe
             "user": user,
             "exp": exp,
             "pages": pages,
+            "wiki_agent_title": WIKI_AGENT_TITLE,
             "viewing_user": session_user or user,
             "is_owner": is_owner,
             "active_page": "dashboard",
@@ -7314,10 +7636,26 @@ async def list_wiki_pages(exp_id: str, request: Request, db: Session = Depends(g
                 "created_at": p.created_at,
                 "updated_at": p.updated_at,
                 "created_by": p.created_by or "",
+                "is_agent": _wiki_page_is_agent(p),
             }
             for p in pages
         ]
     })
+
+
+@app.post("/api/wiki/agent/sync")
+async def wiki_agent_sync(request: Request, db: Session = Depends(get_db)):
+    body = await request.json()
+    exp_id = (body.get("exp_id") or "").strip()
+    if not exp_id:
+        return JSONResponse({"ok": False, "error": "missing exp_id"}, status_code=400)
+    _owned_experiment(db, request, exp_id)
+    session_user = get_session_username(request) or ""
+    if not session_user:
+        return JSONResponse({"ok": False, "error": "auth"}, status_code=401)
+    result = await wiki_agent_refresh(exp_id, session_user)
+    status = 200 if result.get("ok") else 404
+    return JSONResponse(result, status_code=status)
 
 
 # ── API: File exchange for experiment ──
@@ -7340,6 +7678,7 @@ async def list_experiment_files(exp_id: str, request: Request, db: Session = Dep
             "mime_type": f.mime_type,
             "uploaded_by": f.uploaded_by,
             "created_at": f.created_at,
+            "preview_kind": _experiment_file_preview_kind(f),
         }
         for f in files
     ])
@@ -7380,18 +7719,137 @@ async def upload_experiment_file(
             os.unlink(staged)
 
 
-@app.get("/api/experiment/{exp_id}/files/{file_id}/download")
-async def download_experiment_file(exp_id: str, file_id: str, request: Request, db: Session = Depends(get_db)):
+def _experiment_file_disk_path(exp_id: str, ef: ExperimentFileDB) -> str | None:
+    path = os.path.join(EXPERIMENT_FILES_DIR, exp_id, ef.filename)
+    return path if os.path.isfile(path) else None
+
+
+def _experiment_file_mime(ef: ExperimentFileDB) -> str:
+    mime = (ef.mime_type or "").strip()
+    if mime and mime != "application/octet-stream":
+        return mime
+    guessed, _ = mimetypes.guess_type(ef.original_name or "")
+    return guessed or "application/octet-stream"
+
+
+def _content_disposition(filename: str, *, inline: bool) -> str:
+    from urllib.parse import quote
+
+    safe_ascii = re.sub(r'[^\x20-\x7e]', "_", filename or "file").strip() or "file"
+    mode = "inline" if inline else "attachment"
+    encoded = quote(filename or "file", safe="")
+    return f'{mode}; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded}'
+
+
+def _experiment_file_preview_kind(ef: ExperimentFileDB) -> str:
+    name = (ef.original_name or "").lower()
+    mime = _experiment_file_mime(ef).lower()
+    if mime.startswith("image/") or name.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")):
+        return "image"
+    if mime == "application/pdf" or name.endswith(".pdf"):
+        return "pdf"
+    if name.endswith(".docx") or "wordprocessingml" in mime:
+        return "docx"
+    if mime.startswith("text/") or name.endswith((".txt", ".md", ".csv", ".json", ".log", ".xml", ".html", ".htm")):
+        return "text"
+    return "other"
+
+
+def _docx_preview_html(path: str) -> str:
+    from docx import Document
+
+    doc = Document(path)
+    chunks: list[str] = []
+    for p in doc.paragraphs:
+        line = (p.text or "").strip()
+        if line:
+            chunks.append(f"<p>{_html.escape(line)}</p>")
+    for table in doc.tables:
+        chunks.append('<table class="file-preview-table">')
+        for row in table.rows:
+            chunks.append("<tr>")
+            for cell in row.cells:
+                chunks.append(f"<td>{_html.escape((cell.text or '').strip())}</td>")
+            chunks.append("</tr>")
+        chunks.append("</table>")
+    if not chunks:
+        return "<p><em>Документ пуст или не удалось извлечь текст.</em></p>"
+    return "\n".join(chunks)
+
+
+def _get_owned_experiment_file(db: Session, request: Request, exp_id: str, file_id: str) -> tuple[ExperimentFileDB, str]:
     _owned_experiment(db, request, exp_id)
     ef = db.query(ExperimentFileDB).filter(ExperimentFileDB.id == file_id, ExperimentFileDB.exp_id == exp_id).first()
     if not ef:
-        return JSONResponse({"error": "File not found"}, status_code=404)
-    path = os.path.join(EXPERIMENT_FILES_DIR, exp_id, ef.filename)
-    if not os.path.exists(path):
-        return JSONResponse({"error": "File not on disk"}, status_code=404)
+        raise HTTPException(404, "Файл не найден")
+    path = _experiment_file_disk_path(exp_id, ef)
+    if not path:
+        raise HTTPException(404, "Файл отсутствует на диске")
+    return ef, path
+
+
+@app.get("/api/experiment/{exp_id}/files/{file_id}/view")
+async def view_experiment_file(exp_id: str, file_id: str, request: Request, db: Session = Depends(get_db)):
     from fastapi.responses import FileResponse
-    return FileResponse(path, filename=ef.original_name, media_type="application/octet-stream",
-                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
+
+    ef, path = _get_owned_experiment_file(db, request, exp_id, file_id)
+    kind = _experiment_file_preview_kind(ef)
+    if kind not in ("image", "pdf", "text"):
+        return JSONResponse({"error": "preview_not_available"}, status_code=415)
+    mime = _experiment_file_mime(ef)
+    headers = {
+        "Content-Disposition": _content_disposition(ef.original_name or ef.filename, inline=True),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    }
+    return FileResponse(path, media_type=mime, headers=headers)
+
+
+@app.get("/api/experiment/{exp_id}/files/{file_id}/preview")
+async def preview_experiment_file(exp_id: str, file_id: str, request: Request, db: Session = Depends(get_db)):
+    ef, path = _get_owned_experiment_file(db, request, exp_id, file_id)
+    kind = _experiment_file_preview_kind(ef)
+    base = f"{BASE_PATH}/api/experiment/{exp_id}/files/{file_id}" if BASE_PATH else f"/api/experiment/{exp_id}/files/{file_id}"
+    payload: dict = {
+        "ok": True,
+        "kind": kind,
+        "original_name": ef.original_name,
+        "mime_type": _experiment_file_mime(ef),
+        "download_url": f"{base}/download",
+    }
+    if kind == "image":
+        payload["view_url"] = f"{base}/view"
+    elif kind == "pdf":
+        payload["view_url"] = f"{base}/view"
+    elif kind == "text":
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read(512_000)
+        except OSError:
+            return JSONResponse({"ok": False, "error": "read_failed"}, status_code=500)
+        payload["text"] = text
+    elif kind == "docx":
+        try:
+            payload["html"] = _docx_preview_html(path)
+        except Exception:
+            return JSONResponse({"ok": False, "error": "docx_preview_failed"}, status_code=422)
+    else:
+        payload["message"] = "Предпросмотр недоступен — скачайте файл."
+    return JSONResponse(payload)
+
+
+@app.get("/api/experiment/{exp_id}/files/{file_id}/download")
+async def download_experiment_file(exp_id: str, file_id: str, request: Request, db: Session = Depends(get_db)):
+    from fastapi.responses import FileResponse
+
+    ef, path = _get_owned_experiment_file(db, request, exp_id, file_id)
+    mime = _experiment_file_mime(ef)
+    headers = {
+        "Content-Disposition": _content_disposition(ef.original_name or ef.filename, inline=False),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    }
+    return FileResponse(path, media_type=mime, headers=headers)
 
 
 @app.post("/api/experiment/{exp_id}/files/delete")
@@ -7777,13 +8235,34 @@ async def get_gantt_data(project_id: str, request: Request, db: Session = Depend
     })
 
 @app.post("/experiment/{user}/{exp_id}/toggle_public")
-async def toggle_public(user: str, exp_id: str, request: Request, db: Session = Depends(get_db)):
+async def toggle_public(
+    user: str,
+    exp_id: str,
+    request: Request,
+    password: str = Form(""),
+    db: Session = Depends(get_db),
+):
     _owned_experiment(db, request, exp_id)
     exp = db.query(ExperimentDB).filter(ExperimentDB.id == exp_id, ExperimentDB.user_id == user).first()
-    if exp:
-        exp.is_public = "true" if exp.is_public == "false" else "false"
-        db.commit()
-    return RedirectResponse(url=f"{BASE_PATH}/experiment/{user}/{exp_id}", status_code=302)
+    back_url = f"{BASE_PATH}/experiment/{user}/{exp_id}"
+    if not exp:
+        return RedirectResponse(url=back_url, status_code=302)
+    making_public = exp.is_public != "true"
+    session_user = get_session_username(request) or user
+    if making_public:
+        u = db.query(UserDB).filter(UserDB.username == session_user).first()
+        if not u:
+            return RedirectResponse(url=f"{back_url}?public_error=auth", status_code=302)
+        if u.auth_provider == "yandex" and not (u.password or "").strip():
+            return RedirectResponse(url=f"{back_url}?public_error=yandex_no_password", status_code=302)
+        if not verify_password(u.password or "", password or ""):
+            return RedirectResponse(url=f"{back_url}?public_error=wrong_password", status_code=302)
+        audit_log(db, session_user, "experiment_publish", "experiment", exp_id, details="public")
+    else:
+        audit_log(db, session_user, "experiment_unpublish", "experiment", exp_id, details="private")
+    exp.is_public = "true" if making_public else "false"
+    db.commit()
+    return RedirectResponse(url=back_url, status_code=302)
 
 @app.get("/share/{exp_id}", response_class=HTMLResponse)
 async def public_experiment(request: Request, exp_id: str, db: Session = Depends(get_db)):
