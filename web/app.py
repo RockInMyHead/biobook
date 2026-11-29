@@ -3916,6 +3916,7 @@ async def experiment_detail(request: Request, user: str, exp_id: str, viewing_us
             "exp": exp,
             "viewing_user": actor,
             "is_owner": True,
+            "is_public_view": False,
             "fr_status": "none",
             "active_page": "dashboard",
             "public_error": public_error,

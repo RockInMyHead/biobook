@@ -387,7 +387,7 @@
 {% block content %}
 <div class="mb-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
     <div>
-        <a href="{% if is_public_view %}{{ base_path }}/{% else %}{{ base_path }}/dashboard?user={{ viewing_user or user }}{% endif %}" class="text-sm flex items-center gap-1 mb-3 no-underline" style="color: var(--text-muted);" onmouseover="this.style.color='var(--text-main)'" onmouseout="this.style.color='var(--text-muted)'">
+        <a href="{% if session_user %}{{ base_path }}/dashboard?user={{ session_user }}{% elif is_public_view %}{{ base_path }}/{% else %}{{ base_path }}/dashboard?user={{ viewing_user or user }}{% endif %}" class="text-sm flex items-center gap-1 mb-3 no-underline" style="color: var(--text-muted);" onmouseover="this.style.color='var(--text-main)'" onmouseout="this.style.color='var(--text-muted)'">
             <i data-lucide="arrow-left" class="w-4 h-4"></i> Назад к исследованиям
         </a>
         <h1 class="text-3xl md:text-4xl font-heading tracking-tight">{{ exp.name }}</h1>
