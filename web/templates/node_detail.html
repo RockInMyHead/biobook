@@ -484,11 +484,6 @@
             justify-content: flex-start;
             padding-top: 0.35rem;
         }
-        .chat-empty-icon {
-            width: 40px; height: 40px; border-radius: 12px; margin: 0 auto 0.7rem;
-            background: rgba(100,206,251,0.1);
-            display: flex; align-items: center; justify-content: center;
-        }
         .chat-empty h4 { font-size: 0.9rem; font-weight: 600; margin: 0 0 0.35rem; color: var(--nb-chat-title); }
         .chat-empty p { font-size: 0.72rem; line-height: 1.4; color: var(--nb-chat-sub); margin: 0; }
 
@@ -1239,9 +1234,6 @@
                     {% endfor %}
                 {% else %}
                     <div class="chat-empty" id="chatEmpty">
-                        <div class="chat-empty-icon">
-                            <i data-lucide="sparkles" class="w-4 h-4 text-[#64CEFB]"></i>
-                        </div>
                         <h4>Чем помочь?</h4>
                         <p>Спросите про код, данные или попросите править заметку этапа.</p>
                     </div>
@@ -1708,9 +1700,6 @@
             if (!document.getElementById('chatEmpty')) {
                 container.innerHTML = `
                     <div class="chat-empty" id="chatEmpty">
-                        <div class="chat-empty-icon">
-                            <i data-lucide="sparkles" class="w-4 h-4 text-[#64CEFB]"></i>
-                        </div>
                         <h4>Чем помочь?</h4>
                         <p>Спросите про код, данные или попросите править заметку этапа.</p>
                     </div>`;
