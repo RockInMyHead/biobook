@@ -818,6 +818,6 @@
             });
         })();
     </script>
-    {% include "yandex_metrika.html" %}
+    {% if active_page != 'account' %}{% include "yandex_metrika.html" %}{% endif %}
 </body>
 </html>

@@ -3,6 +3,7 @@ uvicorn
 jinja2
 python-multipart
 sqlalchemy
+argon2-cffi==25.1.0
 httpx
 pandas
 numpy

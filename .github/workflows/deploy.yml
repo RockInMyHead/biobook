@@ -87,6 +87,37 @@ jobs:
           test -d "$SRC"
           test -d "$DST"
 
+          # Install Argon2 into the interpreter used by the running service.
+          entrypoint=$(systemctl show --property=ExecStart --value biobook | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
+          case "$(basename "$entrypoint")" in
+            python*) service_python="$entrypoint" ;;
+            uvicorn) service_python=$(sed -n '1s/^#!//p' "$entrypoint") ;;
+            *) echo "Cannot identify the biobook Python interpreter" >&2; exit 1 ;;
+          esac
+          test -x "$service_python"
+          argon2_requirement=$(grep -xE 'argon2-cffi==[^[:space:]]+' "$SRC/requirements.txt")
+          sudo "$service_python" -m pip install "$argon2_requirement"
+          sudo "$service_python" -c 'import argon2'
+
+          # Retain a protected SQLite snapshot before changing the password migration code.
+          if ! cmp -s "$SRC/services/password_hasher.py" "$DST/services/password_hasher.py"; then
+            sudo install -d -m 0700 /var/backups/biobook
+            backup=$(sudo mktemp /var/backups/biobook/password-migration.XXXXXXXX.sqlite)
+            sudo "$service_python" - "$DST/data/db.sqlite" "$backup" <<'BACKUP_PY'
+          import contextlib
+          import sqlite3
+          import sys
+          from pathlib import Path
+
+          source = Path(sys.argv[1]).resolve().as_uri() + "?mode=ro"
+          with contextlib.closing(sqlite3.connect(source, uri=True)) as db:
+              with contextlib.closing(sqlite3.connect(sys.argv[2])) as snapshot:
+                  db.backup(snapshot)
+                  if snapshot.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                      raise SystemExit("SQLite password migration backup failed integrity check")
+          BACKUP_PY
+          fi
+
           # Keep runtime data & local secrets-ish files that must not vanish
           sudo mkdir -p "$DST/data" "$DST/data/uploads"
           sudo rsync -a --delete \
@@ -100,11 +131,11 @@ jobs:
           sudo chown -R www-data:www-data "$DST/data" || true
 
           sudo systemctl restart biobook
-          sleep 3
-          systemctl is-active biobook
 
-          # Local smoke
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 http://127.0.0.1:3001/ || echo 000)
+          # Password migrations run before the server starts accepting connections.
+          code=$(curl -fs -o /dev/null -w '%{http_code}' --retry 10 --retry-connrefused \
+            --retry-delay 3 --retry-max-time 60 --max-time 12 http://127.0.0.1:3001/)
+          systemctl is-active biobook
           echo "home_http=$code"
           test "$code" = "200"
 

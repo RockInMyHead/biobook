@@ -94,16 +94,28 @@
 <div class="alert alert-ok" id="paidBanner">Проверяем оплату Pro… Если ЮKassa уже списала деньги, тариф обновится автоматически.</div>
 {% endif %}
 {% if msg == 'PasswordChanged' %}
-<div class="alert alert-ok">Пароль обновлён.</div>
+<div class="alert alert-ok" role="status">Пароль обновлён.</div>
+{% elif msg == 'RecoveryCodeRequested' %}
+<div class="alert alert-ok" role="status">Код запрошен. Проверьте почту и введите код в течение 10 минут.</div>
+{% elif msg == 'RecoveryEmailVerified' %}
+<div class="alert alert-ok" role="status">Почта подтверждена.</div>
 {% endif %}
 {% if error == 'WrongPassword' %}
-<div class="alert alert-err">Текущий пароль неверный.</div>
+<div class="alert alert-err" role="alert">Текущий пароль неверный.</div>
 {% elif error == 'WeakPassword' %}
-<div class="alert alert-err">Новый пароль должен быть не короче 6 символов.</div>
+<div class="alert alert-err" role="alert">Пароль должен содержать от 8 до 256 символов.</div>
+{% elif error == 'CommonPassword' %}
+<div class="alert alert-err" role="alert">Этот пароль легко угадать. Придумайте другой.</div>
 {% elif error == 'PasswordMismatch' %}
-<div class="alert alert-err">Новый пароль и подтверждение не совпадают.</div>
+<div class="alert alert-err" role="alert">Новый пароль и подтверждение не совпадают.</div>
 {% elif error == 'NoPassword' %}
-<div class="alert alert-err">Смена пароля недоступна для этого способа входа.</div>
+<div class="alert alert-err" role="alert">Смена пароля недоступна для этого способа входа.</div>
+{% elif error == 'InvalidCode' %}
+<div class="alert alert-err" role="alert">Код недействителен или истёк. Запросите новый код.</div>
+{% elif error == 'TooManyAttempts' %}
+<div class="alert alert-err" role="alert">Слишком много попыток. Попробуйте позже.</div>
+{% elif error == 'NoRecoveryEmail' %}
+<div class="alert alert-err" role="alert">Подтверждение почты сейчас недоступно.</div>
 {% endif %}
 
 <div class="account-grid">
@@ -162,11 +174,11 @@
             </div>
             <div class="form-row">
                 <label for="new_password">Новый пароль</label>
-                <input id="new_password" name="new_password" type="password" class="form-input ym-disable-keys" required minlength="6" autocomplete="new-password">
+                <input id="new_password" name="new_password" type="password" class="form-input ym-disable-keys" required autocomplete="new-password">
             </div>
             <div class="form-row">
                 <label for="new_password2">Повторите новый пароль</label>
-                <input id="new_password2" name="new_password2" type="password" class="form-input ym-disable-keys" required minlength="6" autocomplete="new-password">
+                <input id="new_password2" name="new_password2" type="password" class="form-input ym-disable-keys" required autocomplete="new-password">
             </div>
             <button type="submit" class="font-bold py-2.5 px-5 rounded-full text-sm" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;">
                 Сохранить пароль
@@ -176,6 +188,36 @@
         <p class="account-meta">Вы вошли через Яндекс ID — пароль в Lab-Journal не задан. Управляйте доступом в аккаунте Яндекса.</p>
         {% endif %}
     </section>
+    {% if recovery_enabled and can_change_password and profile.email %}
+    <section class="account-card">
+        <h2>Почта для восстановления</h2>
+        {% if recovery_verified %}
+        <p class="account-meta">{{ profile.email }} подтверждён. На этот адрес можно получить код для сброса пароля.</p>
+        {% else %}
+        <p class="account-meta">Подтвердите {{ profile.email }}, чтобы сбросить пароль, если забудете его.</p>
+        {% if msg == 'RecoveryCodeRequested' or error == 'InvalidCode' %}
+        <form action="{{ base_path }}/account/recovery-email" method="POST">
+            <input name="action" type="hidden" value="verify">
+            <div class="form-row">
+                <label for="recovery-code">Код из письма</label>
+                <input id="recovery-code" name="code" class="form-input" required maxlength="64" autocomplete="one-time-code" autocapitalize="none" spellcheck="false">
+            </div>
+            <button type="submit" class="font-bold py-2.5 px-5 rounded-full text-sm" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;">Подтвердить почту</button>
+        </form>
+        {% endif %}
+        {% if msg != 'RecoveryCodeRequested' %}
+        <form action="{{ base_path }}/account/recovery-email" method="POST">
+            <input name="action" type="hidden" value="send">
+            <div class="form-row">
+                <label for="recovery-current-password">Текущий пароль</label>
+                <input id="recovery-current-password" name="current_password" type="password" class="form-input" required autocomplete="current-password">
+            </div>
+            <button type="submit" class="font-bold py-2.5 px-5 rounded-full text-sm" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;">Отправить код</button>
+        </form>
+        {% endif %}
+        {% endif %}
+    </section>
+    {% endif %}
 </div>
 {% endblock %}
 

@@ -17,10 +17,9 @@ import sysconfig
 import logging
 
 import hashlib
-import binascii
 import httpx
 import nh3
-from fastapi import FastAPI, Request, Form, Depends, UploadFile, File, Query, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Request, Form, Depends, UploadFile, File, Query, HTTPException
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response, FileResponse
@@ -28,8 +27,16 @@ from fastapi.responses import StreamingResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.concurrency import run_in_threadpool
 
 from sqlalchemy import create_engine, Column, String, Text, ForeignKey, JSON, DateTime, Integer, func, distinct
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+from password_mail import password_mail_enabled, send_password_mail
+from services.password_hasher import (
+    hash_password, migrate_legacy_passwords, needs_password_rehash,
+    new_password_error, passwords_match, verify_password,
+)
 
 def is_russian_email(email: str) -> bool:
     """Check if email domain is a Russian one."""
@@ -39,21 +46,13 @@ def is_russian_email(email: str) -> bool:
 
 
 from services.experiment_graph import ExperimentGraphScopePolicy
-from services.password_hasher import PasswordHasher
 from services.telegram_inbound import TelegramInboundPolicy
 from services.yookassa_webhook import YooKassaWebhookService
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
-_PASSWORD_HASHER = PasswordHasher()
 _GRAPH_SCOPE = ExperimentGraphScopePolicy()
 
-
-def hash_password(password: str) -> str:
-    return _PASSWORD_HASHER.hash(password)
-
-
-def verify_password(stored_password: str, provided_password: str) -> bool:
-    return _PASSWORD_HASHER.verify(stored_password, provided_password)
+# Database setup
 DATABASE_DIR = "./data"
 UPLOADS_DIR = "./data/uploads"
 KERNEL_OUTPUT_ROOT = os.path.join(DATABASE_DIR, "kernel_outputs")
@@ -62,7 +61,7 @@ os.makedirs(UPLOADS_DIR, exist_ok=True)
 os.makedirs(KERNEL_OUTPUT_ROOT, exist_ok=True)
 DATABASE_URL = f"sqlite:///{DATABASE_DIR}/db.sqlite"
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False}, hide_parameters=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -329,6 +328,10 @@ ADMIN_COOKIE = "biobook_admin"
 ADMIN_SESSION_SECONDS = 8 * 60 * 60
 SESSION_DAYS = 30
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "true").lower() != "false"
+_PASSWORD_ROUTES = frozenset({
+    "/login", "/register", "/account/password", "/account/recovery-email",
+    "/auth/password/recovery", "/auth/password/reset",
+})
 VISITOR_COOKIE = "bio_vid"
 VISITOR_COOKIE_MAX_AGE = 365 * 24 * 3600
 
@@ -341,13 +344,15 @@ def _session_digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def attach_session_cookie(response: RedirectResponse, username: str) -> RedirectResponse:
+def attach_session_cookie(response: RedirectResponse, username: str, db: Session | None = None) -> RedirectResponse:
+    if db is None:
+        with SessionLocal() as session:
+            return attach_session_cookie(response, username, session)
     token = secrets.token_urlsafe(32)
     now = int(time.time())
-    with SessionLocal() as db:
-        db.query(LoginSessionDB).filter(LoginSessionDB.expires_at <= now).delete()
-        db.add(LoginSessionDB(token_hash=_session_digest(token), user_id=username, expires_at=now + SESSION_DAYS * 86400))
-        db.commit()
+    db.query(LoginSessionDB).filter(LoginSessionDB.expires_at <= now).delete()
+    db.add(LoginSessionDB(token_hash=_session_digest(token), user_id=username, expires_at=now + SESSION_DAYS * 86400))
+    db.commit()
     response.set_cookie(
         key=SESSION_COOKIE, value=token, max_age=SESSION_DAYS * 86400,
         httponly=True, secure=COOKIE_SECURE, samesite="lax", path="/",
@@ -360,9 +365,9 @@ def clear_session_cookie(response: RedirectResponse) -> RedirectResponse:
     return response
 
 
-def redirect_to_dashboard(username: str) -> RedirectResponse:
+def redirect_to_dashboard(username: str, db: Session | None = None) -> RedirectResponse:
     resp = RedirectResponse(url=f"{BASE_PATH}/dashboard?user={username}", status_code=302)
-    return attach_session_cookie(resp, username)
+    return attach_session_cookie(resp, username, db)
 
 
 def path_is_public(path: str) -> bool:
@@ -578,6 +583,8 @@ class UserDB(Base):
     __tablename__ = "users"
     username = Column(String, primary_key=True, index=True)
     password = Column(String)
+    password_was_plaintext = Column(Integer, nullable=False, default=0)
+    recovery_email = Column(String, nullable=False, default="")
     email = Column(String, default="")
     last_login = Column(String, default="")
     is_banned = Column(String, default="false")
@@ -594,6 +601,22 @@ class LoginSessionDB(Base):
     token_hash = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.username"), nullable=False, index=True)
     expires_at = Column(Integer, nullable=False, index=True)
+
+
+class PasswordCodeDB(Base):
+    __tablename__ = "password_codes"
+    token_hash = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("users.username"), nullable=False, index=True)
+    purpose = Column(String, nullable=False)
+    email = Column(String, nullable=False)
+    expires_at = Column(Integer, nullable=False, index=True)
+
+
+class PasswordRateDB(Base):
+    __tablename__ = "password_rate_limits"
+    scope = Column(String, primary_key=True)
+    expires_at = Column(Integer, primary_key=True, index=True)
+    attempts = Column(Integer, nullable=False)
 
 
 class MediaUploadDB(Base):
@@ -917,6 +940,8 @@ from sqlalchemy import text
 # Auto-migrate columns if missing
 for table, column, col_type in [
     ("users", "email", "VARCHAR DEFAULT ''"),
+    ("users", "password_was_plaintext", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "recovery_email", "VARCHAR NOT NULL DEFAULT ''"),
     ("projects", "description", "TEXT DEFAULT ''"),
     ("projects", "end_date", "VARCHAR DEFAULT ''"),
     ("friends", "id", "VARCHAR"),
@@ -2336,7 +2361,17 @@ async def service_visit_middleware(request: Request, call_next):
     user_agent = (request.headers.get("user-agent") or "").strip()
     is_bot = _is_bot_user_agent(user_agent)
     was_head = bool(getattr(request.state, "biobook_was_head", False) or request.scope.get("biobook_was_head"))
-    response = await call_next(request)
+    if request.method == "POST" and inner in _PASSWORD_ROUTES:
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            logging.getLogger("uvicorn.error").error(
+                "Ошибка обработки формы доступа (%s, %s)", inner, type(exc).__name__,
+            )
+            response = JSONResponse({"detail": "Внутренняя ошибка сервера"}, status_code=500)
+        response.headers["Cache-Control"] = "no-store"
+    else:
+        response = await call_next(request)
     if new_visitor and not is_bot:
         response.set_cookie(
             VISITOR_COOKIE,
@@ -2615,6 +2650,8 @@ async def not_found_handler(request: Request, exc):
 
 @app.exception_handler(StarletteHTTPException)
 async def biobook_http_exception_handler(request: Request, exc: StarletteHTTPException):
+    if request.method == "POST" and getattr(request.scope.get("route"), "path", "") in _PASSWORD_ROUTES:
+        return JSONResponse({"detail": "Не удалось обработать форму"}, status_code=exc.status_code)
     if exc.status_code == 404:
         return await not_found_handler(request, exc)
     return await http_exception_handler(request, exc)
@@ -2622,6 +2659,8 @@ async def biobook_http_exception_handler(request: Request, exc: StarletteHTTPExc
 
 @app.exception_handler(RequestValidationError)
 async def biobook_validation_exception_handler(request: Request, exc: RequestValidationError):
+    if getattr(request.scope.get("route"), "path", "") in _PASSWORD_ROUTES:
+        return JSONResponse({"detail": "Некорректные данные формы"}, status_code=422)
     return await request_validation_exception_handler(request, exc)
 
 
@@ -2646,7 +2685,12 @@ async def biobook_unhandled_exception_handler(request: Request, exc: Exception):
 
 
 @app.on_event("startup")
-async def biobook_startup_tg():
+async def biobook_startup():
+    plaintext_count, pbkdf2_count = await run_in_threadpool(migrate_legacy_passwords, engine)
+    if plaintext_count or pbkdf2_count:
+        logging.getLogger("uvicorn.error").info(
+            "Миграция паролей: открытых — %d, PBKDF2 — %d", plaintext_count, pbkdf2_count,
+        )
     start_tg_poller()
 
 
@@ -3368,6 +3412,61 @@ async def api_tg_webhook(request: Request):
 
 # ── Auth ──
 
+def _password_rate_allows(db: Session, scope: str, value: str, maximum: int, window_seconds: int) -> bool:
+    now = int(time.time())
+    expires = (now // window_seconds + 1) * window_seconds
+    key = hmac.new(SESSION_SECRET.encode(), f"{scope}\0{value}".encode(), "sha256").hexdigest()
+    table = PasswordRateDB.__table__
+    db.query(PasswordRateDB).filter(PasswordRateDB.expires_at <= now).delete()
+    update = sqlite_insert(table).values(scope=key, expires_at=expires, attempts=1)
+    result = db.execute(update.on_conflict_do_update(
+        index_elements=[table.c.scope, table.c.expires_at],
+        set_={"attempts": table.c.attempts + 1},
+        where=table.c.attempts < maximum,
+    ))
+    db.commit()
+    return result.rowcount == 1
+
+
+def _password_request_source(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
+def _send_password_code(db: Session, background: BackgroundTasks, user: UserDB, purpose: str) -> None:
+    now = int(time.time())
+    code = secrets.token_urlsafe(32)
+    username, email, stored = user.username, user.email, user.password
+    db.query(PasswordCodeDB).filter(PasswordCodeDB.expires_at <= now).delete()
+    eligible = db.query(UserDB.username).filter(
+        UserDB.username == username, UserDB.email == email, UserDB.password == stored, UserDB.is_banned != "true",
+    )
+    if purpose == "reset":
+        eligible = eligible.filter(UserDB.recovery_email == email)
+    if not eligible.first():
+        db.rollback()
+        return
+    db.add(PasswordCodeDB(
+        token_hash=_session_digest(code), user_id=username, purpose=purpose,
+        email=email, expires_at=now + 600,
+    ))
+    db.commit()
+    title = "Подтверждение почты" if purpose == "verify" else "Восстановление пароля"
+    path = "/account" if purpose == "verify" else "/auth/password/reset"
+    background.add_task(
+        send_password_mail, email, f"{title} — Lab-Journal",
+        f"{title}.\n\nКод подтверждения: {code}\n\n"
+        f"Введите его на странице {SITE_ORIGIN}{BASE_PATH}{path}\n"
+        "Код действует 10 минут. Если вы не делали запрос, проигнорируйте это письмо.",
+    )
+
+
+def _password_code_query(db: Session, code: str, purpose: str):
+    return db.query(PasswordCodeDB).filter(
+        PasswordCodeDB.token_hash == _session_digest(code),
+        PasswordCodeDB.purpose == purpose,
+        PasswordCodeDB.expires_at > int(time.time()),
+    )
+
 @app.get("/index.html", include_in_schema=False)
 async def index_html_redirect():
     """Close A8 tail: old anticus links to …/index.html → apex home."""
@@ -3410,33 +3509,42 @@ async def auth_page(request: Request, mode: str = "login", error: str = ""):
         {
             "mode": mode,
             "error": error,
+            "msg": request.query_params.get("msg", ""),
             "yandex_enabled": yandex_oauth_enabled(),
+            "recovery_enabled": password_mail_enabled(),
             "legal_base_url": LEGAL_BASE_URL,
             "welcome_trial_days": WELCOME_TRIAL_DAYS,
         },
     )
 
 @app.post("/login")
-async def login(username: str = Form(...), password: str = Form(...), request: Request = None, db: Session = Depends(get_db)):
+async def login(request: Request, username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
+    ip = _password_request_source(request)
+    if not (
+        _password_rate_allows(db, "login-source", ip, 100, 300)
+        and _password_rate_allows(db, "login-user-source", f"{ip}\0{username.strip().lower()}", 12, 300)
+    ):
+        return RedirectResponse(url=f"{BASE_PATH}/login?error=TooManyAttempts", status_code=302)
     user = find_user_by_login(db, username)
-    if not user:
-        return RedirectResponse(url=f"{BASE_PATH}/login?error=UserNotFound", status_code=302)
-    if user.is_banned == "true":
-        return RedirectResponse(url=f"{BASE_PATH}/login?error=UserBanned", status_code=302)
-    if user.auth_provider == "yandex" and not user.password:
-        return RedirectResponse(url=f"{BASE_PATH}/login?error=UseYandexLogin", status_code=302)
-    if not verify_password(user.password, password):
-        return RedirectResponse(url=f"{BASE_PATH}/login?error=WrongPassword", status_code=302)
-    if _PASSWORD_HASHER.is_legacy_storage(user.password or ""):
-        user.password = hash_password(password)
-    user.last_login = datetime.datetime.now().isoformat()
-    db.commit()
-    ip = request.client.host if request else ""
-    audit_log(db, user.username, "login", "user", user.username, ip=ip)
-    return redirect_to_dashboard(user.username)
+    stored = user.password if user and user.is_banned != "true" else None
+    failed = RedirectResponse(url=f"{BASE_PATH}/login?error=InvalidCredentials", status_code=302)
+    if not await run_in_threadpool(verify_password, stored, password):
+        return failed
+    username = user.username
+    changes = {"last_login": datetime.datetime.now().isoformat()}
+    if needs_password_rehash(stored):
+        changes["password"] = await run_in_threadpool(hash_password, password)
+    updated = db.query(UserDB).filter(
+        UserDB.username == username, UserDB.password == stored, UserDB.is_banned != "true",
+    ).update(changes, synchronize_session=False)
+    if updated != 1:
+        return failed
+    db.add(AuditLogDB(user_id=username, action="login", entity_type="user", entity_id=username, ip_address=ip))
+    return redirect_to_dashboard(username, db)
 
 @app.post("/register")
 async def register(
+    request: Request,
     email: str = Form(...),
     password: str = Form(...),
     username: str = Form(None),
@@ -3445,7 +3553,6 @@ async def register(
     agree_privacy: str = Form(None),
     agree_data: str = Form(None),
     agree_marketing: str = Form(None),
-    request: Request = None,
     db: Session = Depends(get_db),
 ):
     terms_ok = bool(agree_terms) or all([agree_offer, agree_privacy, agree_data])
@@ -3455,16 +3562,20 @@ async def register(
     email = (email or "").strip().lower()
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         return RedirectResponse(url=f"{BASE_PATH}/login?mode=register&error=InvalidEmail", status_code=302)
-    if len(password or "") < 6:
-        return RedirectResponse(url=f"{BASE_PATH}/login?mode=register&error=WeakPassword", status_code=302)
+    if password_error := new_password_error(password):
+        return RedirectResponse(url=f"{BASE_PATH}/login?mode=register&error={password_error}", status_code=302)
+    if not _password_rate_allows(db, "register", _password_request_source(request), 20, 3600):
+        return RedirectResponse(url=f"{BASE_PATH}/login?mode=register&error=TooManyAttempts", status_code=302)
 
+    raw_username = (username or "").strip()
+    if raw_username and not re.match(r"^[\w.-]{3,32}$", raw_username):
+        return RedirectResponse(url=f"{BASE_PATH}/login?mode=register&error=InvalidUsername", status_code=302)
+    password_hash = await run_in_threadpool(hash_password, password)
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     if db.query(UserDB).filter(func.lower(UserDB.email) == email).first():
         return RedirectResponse(url=f"{BASE_PATH}/login?mode=register&error=EmailExists", status_code=302)
 
-    raw_username = (username or "").strip()
     if raw_username:
-        if not re.match(r"^[\w.-]{3,32}$", raw_username):
-            return RedirectResponse(url=f"{BASE_PATH}/login?mode=register&error=InvalidUsername", status_code=302)
         if db.query(UserDB).filter(UserDB.username == raw_username).first():
             return RedirectResponse(url=f"{BASE_PATH}/login?mode=register&error=UserExists", status_code=302)
         final_username = raw_username
@@ -3474,7 +3585,7 @@ async def register(
     new_user = UserDB(
         username=final_username,
         email=email,
-        password=hash_password(password),
+        password=password_hash,
         auth_provider="password",
         agree_marketing="true" if agree_marketing else "false",
         plan="free",
@@ -3482,19 +3593,19 @@ async def register(
     )
     grant_welcome_trial(new_user)
     db.add(new_user)
-    db.commit()
+    db.add(ReferralLinkDB(user_id=final_username, code=str(uuid.uuid4())[:8]))
 
-    code = str(uuid.uuid4())[:8]
-    ref = ReferralLinkDB(user_id=final_username, code=code)
-    db.add(ref)
-    db.commit()
-
-    ip = request.client.host if request else ""
-    audit_log(
-        db, final_username, "register", "user", final_username,
+    ip = _password_request_source(request)
+    db.add(AuditLogDB(
+        user_id=final_username, action="register", entity_type="user", entity_id=final_username,
         details=f"plan_pro;welcome_trial_{WELCOME_TRIAL_DAYS}d",
-        ip=ip,
+        ip_address=ip,
+    ))
+    resp = RedirectResponse(
+        url=f"{BASE_PATH}/dashboard?user={final_username}&bn_signup=1&bn_method=email&bn_plan=pro",
+        status_code=302,
     )
+    attach_session_cookie(resp, final_username, db)
     tg_notify(
         "🆕 <b>Регистрация</b>\n"
         f"Логин: <code>{_tg_escape(final_username)}</code>\n"
@@ -3504,11 +3615,83 @@ async def register(
         f"IP: {_tg_escape(ip)}",
         purpose="регистрация по паролю",
     )
-    resp = RedirectResponse(
-        url=f"{BASE_PATH}/dashboard?user={final_username}&bn_signup=1&bn_method=email&bn_plan=pro",
-        status_code=302,
+    return resp
+
+
+@app.get("/auth/password/recovery", response_class=HTMLResponse)
+@app.get("/auth/password/reset", response_class=HTMLResponse)
+async def password_recovery_page(request: Request):
+    return templates.TemplateResponse(
+        request, "login.html",
+        {
+            "recovery_page": True,
+            "reset_page": request.url.path.endswith("/reset"),
+            "recovery_enabled": password_mail_enabled(),
+            "error": request.query_params.get("error", ""),
+            "msg": request.query_params.get("msg", ""),
+        },
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
-    return attach_session_cookie(resp, final_username)
+
+
+@app.post("/auth/password/recovery")
+async def request_password_recovery(
+    request: Request, background: BackgroundTasks, email: str = Form(...), db: Session = Depends(get_db),
+):
+    response = RedirectResponse(url=f"{BASE_PATH}/auth/password/reset?msg=CodeRequested", status_code=303)
+    email = email.strip().lower()
+    if not password_mail_enabled() or not (0 < len(email) <= 254):
+        return response
+    if not (
+        _password_rate_allows(db, "recovery-source", _password_request_source(request), 12, 900)
+        and _password_rate_allows(db, "recovery-address", email, 3, 900)
+    ):
+        return response
+    users = db.query(UserDB).filter(
+        func.lower(UserDB.recovery_email) == email, UserDB.email == UserDB.recovery_email,
+        UserDB.is_banned != "true", UserDB.password.is_not(None), UserDB.password != "",
+    ).limit(2).all()
+    if len(users) == 1:
+        _send_password_code(db, background, users[0], "reset")
+    return response
+
+
+@app.post("/auth/password/reset")
+async def reset_password(
+    request: Request, background: BackgroundTasks, code: str = Form(...),
+    new_password: str = Form(...), new_password2: str = Form(...), db: Session = Depends(get_db),
+):
+    url = f"{BASE_PATH}/auth/password/reset"
+    if not _password_rate_allows(db, "reset-source", _password_request_source(request), 20, 600):
+        return RedirectResponse(url=f"{url}?error=TooManyAttempts", status_code=303)
+    invalid = RedirectResponse(url=f"{url}?error=InvalidCode", status_code=303)
+    if not password_mail_enabled() or not re.fullmatch(r"[A-Za-z0-9_-]{43}", code.strip()):
+        return invalid
+    query = _password_code_query(db, code.strip(), "reset")
+    entry = query.first()
+    if not entry:
+        return invalid
+    if password_error := new_password_error(new_password):
+        return RedirectResponse(url=f"{url}?error={password_error}", status_code=303)
+    if not passwords_match(new_password, new_password2):
+        return RedirectResponse(url=f"{url}?error=PasswordMismatch", status_code=303)
+    username, email = entry.user_id, entry.email
+    password_hash = await run_in_threadpool(hash_password, new_password)
+    if query.filter(PasswordCodeDB.expires_at > int(time.time())).delete(synchronize_session=False) != 1:
+        return invalid
+    updated = db.query(UserDB).filter(
+        UserDB.username == username, UserDB.email == email, UserDB.recovery_email == email,
+        UserDB.is_banned != "true", UserDB.password.is_not(None), UserDB.password != "",
+    ).update({"password": password_hash, "password_was_plaintext": 0}, synchronize_session=False)
+    if updated != 1:
+        return invalid
+    _revoke_password_access(db, username)
+    audit_log(db, username, "password_reset", "user", username)
+    background.add_task(
+        send_password_mail, email, "Пароль обновлён — Lab-Journal",
+        "Пароль вашего аккаунта был обновлён. Если вы не делали этого, обратитесь в поддержку Lab-Journal.",
+    )
+    return clear_session_cookie(RedirectResponse(url=f"{BASE_PATH}/login?msg=PasswordReset", status_code=303))
 
 
 @app.get("/logout")
@@ -4694,7 +4877,9 @@ async def account_settings(request: Request, db: Session = Depends(get_db)):
             "storage_used_label": format_bytes_ru(used),
             "storage_limit_label": format_bytes_ru(limit),
             "storage_pct": min(100, int(round(100 * used / limit))) if limit else 0,
-            "can_change_password": bool((u.password or "").strip()) and (u.auth_provider or "password") != "yandex",
+            "can_change_password": bool(u.password),
+            "recovery_enabled": password_mail_enabled(),
+            "recovery_verified": bool(u.email and u.email == u.recovery_email),
             "msg": request.query_params.get("msg", ""),
             "error": request.query_params.get("error", ""),
             "paid": paid_flag,
@@ -4702,6 +4887,11 @@ async def account_settings(request: Request, db: Session = Depends(get_db)):
             "pro_price": PRO_PRICE_RUB.replace(".00", ""),
         },
     )
+
+
+def _revoke_password_access(db: Session, username: str) -> None:
+    db.query(LoginSessionDB).filter(LoginSessionDB.user_id == username).delete()
+    db.query(PasswordCodeDB).filter(PasswordCodeDB.user_id == username).delete()
 
 
 @app.post("/account/password")
@@ -4716,20 +4906,64 @@ async def account_change_password(
     if not session_user:
         return RedirectResponse(url=f"{BASE_PATH}/login?error=LoginRequired", status_code=302)
     u = db.query(UserDB).filter(UserDB.username == session_user).first()
-    if not u or not (u.password or "").strip():
+    if not u or not u.password:
         return RedirectResponse(url=f"{BASE_PATH}/account?error=NoPassword", status_code=302)
-    if len(new_password or "") < 6:
-        return RedirectResponse(url=f"{BASE_PATH}/account?error=WeakPassword", status_code=302)
-    if new_password != new_password2:
+    if password_error := new_password_error(new_password):
+        return RedirectResponse(url=f"{BASE_PATH}/account?error={password_error}", status_code=302)
+    if not passwords_match(new_password, new_password2):
         return RedirectResponse(url=f"{BASE_PATH}/account?error=PasswordMismatch", status_code=302)
-    if not verify_password(u.password, current_password or ""):
+    if not _password_rate_allows(db, "change", f"{session_user}\0{_password_request_source(request)}", 12, 300):
+        return RedirectResponse(url=f"{BASE_PATH}/account?error=TooManyAttempts", status_code=302)
+    stored = u.password
+    if not await run_in_threadpool(verify_password, stored, current_password):
         return RedirectResponse(url=f"{BASE_PATH}/account?error=WrongPassword", status_code=302)
-    u.password = hash_password(new_password)
-    db.query(LoginSessionDB).filter(LoginSessionDB.user_id == session_user).delete()
-    db.commit()
-    audit_log(db, session_user, "password_change", "user", session_user, details="")
+    password_hash = await run_in_threadpool(hash_password, new_password)
+    updated = db.query(UserDB).filter(
+        UserDB.username == session_user, UserDB.password == stored, UserDB.is_banned != "true",
+    ).update({"password": password_hash, "password_was_plaintext": 0}, synchronize_session=False)
+    if updated != 1:
+        return RedirectResponse(url=f"{BASE_PATH}/account?error=WrongPassword", status_code=302)
+    _revoke_password_access(db, session_user)
+    db.add(AuditLogDB(user_id=session_user, action="password_change", entity_type="user", entity_id=session_user))
     response = RedirectResponse(url=f"{BASE_PATH}/account?msg=PasswordChanged", status_code=302)
-    return attach_session_cookie(response, session_user)
+    return attach_session_cookie(response, session_user, db)
+
+
+@app.post("/account/recovery-email")
+async def verify_recovery_email(
+    request: Request, background: BackgroundTasks, action: str = Form(...),
+    code: str = Form(""), current_password: str = Form(""), db: Session = Depends(get_db),
+):
+    username = get_session_username(request)
+    url = f"{BASE_PATH}/account"
+    if not username or not password_mail_enabled():
+        return RedirectResponse(url=f"{url}?error=NoRecoveryEmail", status_code=303)
+    if not _password_rate_allows(db, "verify-email", f"{username}\0{_password_request_source(request)}", 8, 600):
+        return RedirectResponse(url=f"{url}?error=TooManyAttempts", status_code=303)
+    user = db.get(UserDB, username)
+    if not user or not user.password or not user.email or user.is_banned == "true":
+        return RedirectResponse(url=f"{url}?error=NoRecoveryEmail", status_code=303)
+    if action == "send":
+        if not await run_in_threadpool(verify_password, user.password, current_password):
+            return RedirectResponse(url=f"{url}?error=WrongPassword", status_code=303)
+        _send_password_code(db, background, user, "verify")
+        return RedirectResponse(url=f"{url}?msg=RecoveryCodeRequested", status_code=303)
+    if action != "verify" or not re.fullmatch(r"[A-Za-z0-9_-]{43}", code.strip()):
+        return RedirectResponse(url=f"{url}?error=InvalidCode", status_code=303)
+    email, stored = user.email, user.password
+    claimed = _password_code_query(db, code.strip(), "verify").filter(
+        PasswordCodeDB.user_id == username, PasswordCodeDB.email == email,
+    ).delete(synchronize_session=False)
+    if claimed != 1:
+        return RedirectResponse(url=f"{url}?error=InvalidCode", status_code=303)
+    updated = db.query(UserDB).filter(
+        UserDB.username == username, UserDB.email == email, UserDB.password == stored, UserDB.is_banned != "true",
+    ).update({"recovery_email": email}, synchronize_session=False)
+    if updated != 1:
+        return RedirectResponse(url=f"{url}?error=InvalidCode", status_code=303)
+    db.query(PasswordCodeDB).filter(PasswordCodeDB.user_id == username, PasswordCodeDB.purpose == "verify").delete()
+    audit_log(db, username, "recovery_email_verified", "user", username)
+    return RedirectResponse(url=f"{url}?msg=RecoveryEmailVerified", status_code=303)
 
 
 @app.post("/api/profile/avatar")
@@ -8796,7 +9030,7 @@ def _delete_user_rows(db: Session, user: UserDB):
     for organization in db.query(OrganizationDB).filter_by(owner_id=username).all():
         db.query(OrganizationMemberDB).filter_by(org_id=organization.id).delete()
         db.delete(organization)
-    for model in (ReagentDB, ConsumableDB, LoginSessionDB, ExportTemplateDB, ReferralLinkDB,
+    for model in (ReagentDB, ConsumableDB, LoginSessionDB, PasswordCodeDB, ExportTemplateDB, ReferralLinkDB,
                   EquipmentBookingDB, OrganizationMemberDB):
         db.query(model).filter_by(user_id=username).delete()
     db.query(ProjectMemberDB).filter_by(username=username).delete()
@@ -9107,14 +9341,16 @@ async def admin_edit_user(request: Request, db: Session = Depends(get_db)):
     user = db.query(UserDB).filter(UserDB.username == body.get("username")).first()
     if not user:
         return JSONResponse({"error": "User not found"}, status_code=404)
-    if "email" in body:
+    if "email" in body and body["email"] != user.email:
         user.email = body["email"]
+        user.recovery_email = ""
+        db.query(PasswordCodeDB).filter(PasswordCodeDB.user_id == user.username).delete()
     if "is_banned" in body:
         user.is_banned = "true" if body["is_banned"] in ("true", True) else "false"
         if user.is_banned == "true":
-            db.query(LoginSessionDB).filter(LoginSessionDB.user_id == user.username).delete()
-    db.commit()
-    audit_log(db, "admin", "update", "user", body.get("username", ""), json.dumps(body))
+            _revoke_password_access(db, user.username)
+    changed_fields = sorted(body.keys() & {"email", "is_banned"})
+    audit_log(db, "admin", "update", "user", user.username, json.dumps({"fields": changed_fields}))
     return JSONResponse({"ok": True})
 
 @app.post("/admin/api/user/bulk")

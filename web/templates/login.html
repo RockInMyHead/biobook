@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Вход и регистрация - Lab-Journal, электронный лабораторный журнал</title>
+    <title>{% if recovery_page %}Восстановление пароля{% else %}Вход и регистрация{% endif %} — Lab-Journal</title>
     <meta name="description" content="Вход и регистрация в Lab-Journal - электронный лабораторный журнал: эксперименты, OCR рукописных записей, ИИ-ассистент и отчёты.">
     <meta name="robots" content="noindex, nofollow">
     <link rel="canonical" href="{{ site_origin }}{{ base_path }}/login">
@@ -95,7 +95,7 @@
             padding: .8rem 2.9rem .8rem 2.55rem; outline: none;
             transition: border-color .2s, box-shadow .2s, background .2s;
         }
-        .form-input::placeholder { color: #b3b7bd; }
+        .form-input::placeholder { color: #586270; }
         .form-input:focus { border-color: rgba(14,116,144,.6); background: #ffffff; box-shadow: 0 0 0 4px rgba(14,116,144,.09); }
         .toggle-pass { position: absolute; right: .55rem; top: 50%; transform: translateY(-50%); background: transparent; border: 0; color: #9aa1ac; cursor: pointer; padding: .4rem; border-radius: .5rem; display: flex; }
         .toggle-pass:hover { color: #0e7490; background: rgba(14,116,144,.07); }
@@ -110,6 +110,9 @@
         .hint { font-size: .78rem; margin: .4rem 0 0; }
         .hint.ok { color: #0f9d6e; }
         .hint.error { color: #be123c; }
+        .auth-link { display: block; width: fit-content; margin: .4rem auto 0; padding: .4rem; color: #0e7490; font-size: .88rem; text-decoration: underline; text-underline-offset: 3px; }
+        .auth-notice { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+        .recovery-input { padding-left: 1rem; }
 
         .btn-primary {
             width: 100%; margin-top: 1.25rem; border: 0; border-radius: 99px;
@@ -210,6 +213,54 @@
 
     <div class="wrap">
         <div class="card" id="auth-card">
+            {% if recovery_page %}
+            <div class="auth-header">
+                <h1>{{ 'Новый пароль' if reset_page else 'Восстановление пароля' }}</h1>
+                <p>{{ 'Введите код из письма и задайте новый пароль.' if reset_page else 'Введите адрес, который подтвердили в настройках аккаунта.' }}</p>
+            </div>
+            {% if not recovery_enabled %}
+            <p class="alert error" role="status">Восстановление по почте сейчас недоступно.</p>
+            {% elif msg == 'CodeRequested' %}
+            <p class="alert auth-notice" role="status">Если адрес подтверждён, на него придёт код. Он действует 10 минут.</p>
+            {% elif error %}
+            <p class="alert error" role="alert">
+                {% if error == 'InvalidCode' %}Код недействителен или истёк. Запросите новый код.
+                {% elif error == 'WeakPassword' %}Пароль должен содержать от 8 до 256 символов.
+                {% elif error == 'CommonPassword' %}Этот пароль легко угадать. Придумайте другой.
+                {% elif error == 'PasswordMismatch' %}Пароли не совпадают.
+                {% elif error == 'TooManyAttempts' %}Слишком много попыток. Попробуйте позже.
+                {% else %}Попробуйте ещё раз.{% endif %}
+            </p>
+            {% endif %}
+            {% if recovery_enabled and reset_page %}
+            <form action="{{ base_path }}/auth/password/reset" method="POST">
+                <div class="field">
+                    <label class="label" for="reset-code">Код из письма</label>
+                    <input id="reset-code" name="code" class="form-input recovery-input" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="64" required>
+                </div>
+                <div class="field">
+                    <label class="label" for="reset-password">Новый пароль</label>
+                    <input id="reset-password" name="new_password" type="password" class="form-input recovery-input" autocomplete="new-password" required>
+                </div>
+                <div class="field">
+                    <label class="label" for="reset-password-repeat">Повторите пароль</label>
+                    <input id="reset-password-repeat" name="new_password2" type="password" class="form-input recovery-input" autocomplete="new-password" required>
+                </div>
+                <button type="submit" class="btn-primary">Сохранить новый пароль</button>
+            </form>
+            <a class="auth-link" href="{{ base_path }}/auth/password/recovery">Запросить новый код</a>
+            {% elif recovery_enabled %}
+            <form action="{{ base_path }}/auth/password/recovery" method="POST">
+                <div class="field">
+                    <label class="label" for="recovery-email">Email</label>
+                    <input id="recovery-email" name="email" type="email" class="form-input recovery-input" autocomplete="email" maxlength="254" required>
+                </div>
+                <button type="submit" class="btn-primary">Получить код</button>
+            </form>
+            <a class="auth-link" href="{{ base_path }}/auth/password/reset">У меня уже есть код</a>
+            {% endif %}
+            <a class="auth-link" href="{{ base_path }}/login">Вернуться ко входу</a>
+            {% else %}
             <div class="tabs">
                 <button onclick="setAuthMode('login')" id="tab-login" type="button" class="tab active">Вход</button>
                 <button onclick="setAuthMode('register')" id="tab-register" type="button" class="tab">Регистрация</button>
@@ -243,15 +294,20 @@
             </div>
             {% endif %}
 
-            <div id="auth-server-error" class="alert error {% if not error %}hidden{% endif %}">
+            {% if msg == 'PasswordReset' %}
+            <p class="alert auth-notice" role="status">Пароль обновлён. Войдите с новым паролем.</p>
+            {% endif %}
+            <div id="auth-server-error" role="alert" class="alert error {% if not error %}hidden{% endif %}">
                 <i data-lucide="alert-circle" class="w-4 h-4"></i>
                 <span>
                     {% if error == 'UserNotFound' %}Аккаунт не найден. Проверьте email/логин или зарегистрируйтесь.
-                    {% elif error == 'WrongPassword' %}Неверный пароль.
+                    {% elif error in ['InvalidCredentials', 'WrongPassword'] %}Неверный логин или пароль.
                     {% elif error == 'UserExists' %}Такой логин уже занят - войдите или укажите другой email.
                     {% elif error == 'EmailExists' %}Этот email уже зарегистрирован - войдите.
                     {% elif error == 'InvalidEmail' %}Укажите корректный email.
-                    {% elif error == 'WeakPassword' %}Пароль - минимум 6 символов.
+                    {% elif error == 'WeakPassword' %}Пароль должен содержать от 8 до 256 символов.
+                    {% elif error == 'CommonPassword' %}Этот пароль легко угадать. Придумайте другой.
+                    {% elif error == 'TooManyAttempts' %}Слишком много попыток. Попробуйте позже.
                     {% elif error == 'NonRussianEmail' %}Укажите корректный email.
                     {% elif error == 'ConsentRequired' %}Примите условия, чтобы продолжить.
                     {% elif error == 'InvalidUsername' %}Логин: 3–32 символа, латиница, цифры, «_», «.», «-».
@@ -264,7 +320,7 @@
                     {% else %}Произошла ошибка. Попробуйте ещё раз.{% endif %}
                 </span>
             </div>
-            <div id="auth-client-error" class="alert error hidden">
+            <div id="auth-client-error" role="alert" class="alert error hidden">
                 <i data-lucide="alert-circle" class="w-4 h-4"></i>
                 <span id="auth-client-error-text"></span>
             </div>
@@ -292,7 +348,7 @@
                         <label class="label" for="password-input">Пароль</label>
                         <div class="input-wrap">
                             <i data-lucide="lock" class="field-icon" style="width:15px;height:15px"></i>
-                            <input type="password" id="password-input" name="password" class="form-input ym-disable-keys" required placeholder="••••••••" autocomplete="current-password" minlength="6">
+                            <input type="password" id="password-input" name="password" class="form-input ym-disable-keys" required placeholder="••••••••" autocomplete="current-password">
                             <button type="button" class="toggle-pass" onclick="togglePassword('password-input', this)" aria-label="Показать пароль">
                                 <i data-lucide="eye" class="w-4 h-4"></i>
                             </button>
@@ -315,6 +371,9 @@
 
                 <button id="auth-submit" type="submit" class="btn-primary">Войти</button>
             </form>
+            {% if recovery_enabled %}
+            <a class="auth-link" id="forgot-password" href="{{ base_path }}/auth/password/recovery">Забыли пароль?</a>
+            {% endif %}
 
             {% if yandex_enabled %}
             <div id="auth-yandex-block">
@@ -327,9 +386,11 @@
             {% endif %}
 
             <p class="foot">Вопросы - на <a href="mailto:anticus.tech@internet.ru">anticus.tech@internet.ru</a></p>
+            {% endif %}
         </div>
     </div>
 
+    {% if not recovery_page %}
     <script>
         function initLucide() {
             if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -400,6 +461,8 @@
             const loginInput = document.getElementById('username-input');
             const emailInput = document.getElementById('email-input');
             const passwordInput = document.getElementById('password-input');
+            const forgotPassword = document.getElementById('forgot-password');
+            if (forgotPassword) forgotPassword.classList.toggle('hidden', mode !== 'login');
             const checks = ['agree_terms', 'agree_marketing'];
             hideClientError();
 
@@ -443,7 +506,7 @@
                 loginInput.name = '';
                 emailInput.required = true;
                 emailInput.disabled = false;
-                passwordInput.placeholder = 'минимум 6 символов';
+                passwordInput.placeholder = 'от 8 до 256 символов';
                 passwordInput.autocomplete = 'new-password';
                 checks.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
                 if (wantPro && proBanner) {
@@ -478,14 +541,15 @@
                     return;
                 }
                 const pass = document.getElementById('password-input').value;
-                if (pass.length < 6) {
+                const length = Array.from(pass).length;
+                if (length < 8 || length > 256) {
                     e.preventDefault();
-                    showClientError('Пароль - минимум 6 символов');
+                    showClientError('Пароль должен содержать от 8 до 256 символов.');
                 }
             }
         });
 
-        const initialMode = "{{ 'register' if (mode == 'register' or error in ['UserExists','EmailExists','InvalidEmail','WeakPassword','NonRussianEmail','ConsentRequired','InvalidUsername','YandexAccountNotFound']) else 'login' }}";
+        const initialMode = "{{ 'register' if (mode == 'register' or error in ['UserExists','EmailExists','InvalidEmail','WeakPassword','CommonPassword','NonRussianEmail','ConsentRequired','InvalidUsername','YandexAccountNotFound']) else 'login' }}";
         document.addEventListener('DOMContentLoaded', () => {
             setAuthMode(initialMode);
             const params = new URLSearchParams(window.location.search);
@@ -497,6 +561,6 @@
             }
         });
     </script>
-{% include "yandex_metrika.html" %}
+    {% endif %}
 </body>
 </html>
