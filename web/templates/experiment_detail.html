@@ -492,6 +492,25 @@
 
 <!-- Tab: Nodes -->
 <div id="expTabNodes" class="exp-tab-content active">
+{% if is_owner and not is_public_view %}
+<form action="{{ base_path }}/api/experiment/{{ exp.id }}/report" method="get"
+      class="mb-6 rounded-xl px-4 py-3 flex flex-wrap items-end gap-3"
+      style="background: var(--glass-bg); border: 1px solid var(--glass-border);">
+    <div class="grow">
+        <label for="experiment-report-template" class="block text-sm font-semibold mb-1">Отчёт по всем этапам</label>
+        <select id="experiment-report-template" name="template" class="form-input w-full"
+                aria-label="Шаблон отчёта" style="min-height: 44px;">
+            {% for value, label in report_templates.items() %}
+            <option value="{{ value }}">{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <button type="submit" name="format" value="pdf" class="font-bold px-4 rounded-full text-sm cursor-pointer"
+            style="min-height: 44px; background: var(--primary); color: var(--primary-fg);">Скачать PDF</button>
+    <button type="submit" name="format" value="docx" class="font-bold px-4 rounded-full text-sm border cursor-pointer"
+            style="min-height: 44px; border-color: var(--glass-border); color: var(--text-main);">Скачать DOCX</button>
+</form>
+{% endif %}
 <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
     <div class="view-toggle">
         <button class="active" data-view="tree" onclick="switchView('tree')">

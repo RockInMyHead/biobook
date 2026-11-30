@@ -1,0 +1,36 @@
+{% if rows %}
+<ul class="team-list" aria-label="Сотрудники">
+    {% for employee in rows %}
+    <li class="team-row" data-employee="{{ employee.username }}">
+        <div>
+            <h2 class="font-semibold break-words">{{ employee.name }}</h2>
+            {% if employee.name != employee.username %}<span class="team-muted">{{ employee.username }}</span>{% endif %}
+        </div>
+        <dl class="team-metrics">
+            <div><dt>Назначено</dt><dd data-metric="assigned">{{ employee.assigned }}</dd></div>
+            <div><dt>В работе</dt><dd data-metric="in_progress">{{ employee.in_progress }}</dd></div>
+            <div><dt>Выполнено</dt><dd data-metric="done">{{ employee.done }}</dd></div>
+            <div><dt>Просрочено</dt><dd data-metric="overdue" {% if employee.overdue %}style="color: var(--low-stock-text);"{% endif %}>{{ employee.overdue }}</dd></div>
+        </dl>
+        <div class="team-deadlines">
+            <h3 class="text-sm font-semibold">Ближайшие дедлайны</h3>
+            {% if employee.deadlines %}
+            <ol>
+                {% for item in employee.deadlines %}
+                <li class="team-deadline">
+                    <time datetime="{{ item.date }}">{{ item.label }}</time>
+                    <a href="{{ base_path }}/projects?user={{ user | urlencode }}&amp;project={{ item.project_id | urlencode }}"
+                       title="{{ item.project_name }}">{{ item.title }}</a>
+                </li>
+                {% endfor %}
+            </ol>
+            {% else %}
+            <p class="team-muted mt-1">Ближайших дедлайнов нет</p>
+            {% endif %}
+        </div>
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="p-5 team-muted">Сотрудники появятся здесь после добавления участников или назначения задач в проектах.</p>
+{% endif %}

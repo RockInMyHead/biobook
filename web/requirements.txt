@@ -4,6 +4,7 @@ jinja2
 python-multipart
 sqlalchemy
 argon2-cffi==25.1.0
+qrcode==8.2
 httpx
 pandas
 numpy

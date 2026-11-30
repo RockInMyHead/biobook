@@ -32,7 +32,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install fastapi uvicorn jinja2 python-multipart sqlalchemy httpx nh3
           argon2_requirement=$(grep -xE 'argon2-cffi==[^[:space:]]+' requirements.txt)
-          pip install "$argon2_requirement"
+          qr_requirement=$(grep -xE 'qrcode==[^[:space:]]+' requirements.txt)
+          pip install "$argon2_requirement" "$qr_requirement"
 
       - name: Byte-compile
         run: python -m compileall -q -f .

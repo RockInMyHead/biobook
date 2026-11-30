@@ -3,6 +3,7 @@ import subprocess
 from unittest import mock
 import importlib
 import io
+from itertools import count
 import os
 import shutil
 import sys
@@ -18,6 +19,8 @@ from pptx import Presentation
 
 
 class AuditRegressions(unittest.TestCase):
+    _request_sources = count(1)
+
     @classmethod
     def setUpClass(cls):
         cls.previous_dir = Path.cwd()
@@ -56,11 +59,14 @@ class AuditRegressions(unittest.TestCase):
                 os.environ[key] = val
 
     def request(self, user=None):
-        client = TestClient(self.m.app, base_url="https://testserver")
+        source = next(self._request_sources)
+        client = TestClient(self.m.app, base_url="https://testserver", client=(f"127.0.0.{source}", 50000))
         self.addCleanup(client.close)
         if user:
-            response = client.post(self.prefix + "/login", data={"username": user, "password": self.password})
-            self.assertEqual(200, response.status_code)
+            response = client.post(self.prefix + "/login", data={"username": user, "password": self.password},
+                                   follow_redirects=False)
+            self.assertEqual(302, response.status_code)
+            self.assertIn(self.m.SESSION_COOKIE, client.cookies)
         return client
 
     def admin(self):
@@ -221,6 +227,129 @@ class AuditRegressions(unittest.TestCase):
         href = f"{self.prefix}/share/{exp}/node/{node}"
         self.assertIn(f'href="{href}"', listing.text)
         self.assertEqual(200, guest.get(href).status_code)
+
+    def test_experiment_report_exports_every_stage_and_protects_photos(self):
+        owner = self.request("owner")
+        experiment, first, _ = self.experiment(owner)
+        with self.m.SessionLocal.begin() as db:
+            row = db.get(self.m.ExperimentDB, experiment)
+            row.levels = [
+                [{"id": first, "title": "Подготовка образцов"}, {"id": "control", "title": "Контроль"}],
+                [{"id": "summary", "title": "Итоги", "content": "Запланированная запись"}],
+            ]
+        image = Path("static/pricing-lab-atmosphere.jpg").read_bytes()
+        upload = owner.post(self.prefix + "/api/upload", data={"exp_id": experiment},
+                            files={"file": ("lab.jpg", image, "image/jpeg")})
+        self.assertEqual(200, upload.status_code)
+        image_url = upload.json()["url"]
+        body = (
+            f'<p>Исходные измерения</p><img src="{image_url}" alt="Рабочее место">'
+            "<table><tr><th>Проба</th><th>Сигнал</th></tr><tr><td>A-01</td><td>0,31</td></tr></table>"
+        )
+        for node, html in ((first, body), ("control", "<p>Повтор совпал с исходным измерением.</p>")):
+            self.assertEqual(200, owner.get(self.prefix + f"/experiment/owner/{experiment}/node/{node}").status_code)
+            saved = owner.post(self.prefix + "/api/node/save", json={
+                "exp_id": experiment, "node_id": node, "html": html, "revision": 0,
+            })
+            self.assertEqual(200, saved.status_code)
+        link = self.prefix + f"/api/experiment/{experiment}/report"
+        lab = owner.get(link, params={"format": "docx", "template": "lab"})
+        self.assertEqual(200, lab.status_code)
+        document = Document(io.BytesIO(lab.content))
+        texts = [p.text for p in document.paragraphs]
+        self.assertIn("Оглавление", texts)
+        self.assertLess(texts.index("1.1. Подготовка образцов"), texts.index("1.2. Контроль"))
+        self.assertLess(texts.index("1.2. Контроль"), texts.index("2. Итоги"))
+        self.assertIn("Запланированная запись", texts)
+        self.assertEqual("0,31", document.tables[0].cell(1, 1).text)
+        self.assertEqual(1, len(document.inline_shapes))
+        journal = owner.get(link, params={"format": "docx", "template": "journal"})
+        journal_text = [p.text for p in Document(io.BytesIO(journal.content)).paragraphs]
+        self.assertIn("Журнал этапов эксперимента", journal_text)
+        self.assertNotIn("Оглавление", journal_text)
+        pdf = owner.get(link, params={"format": "pdf", "template": "lab"})
+        self.assertEqual(200, pdf.status_code)
+        self.assertTrue(pdf.content.startswith(b"%PDF-"))
+        self.assertIn(b"/Subtype /Image", pdf.content)
+        self.assertEqual(404, self.request("member").get(link).status_code)
+        self.assertEqual(401, self.request().get(link).status_code)
+
+    def test_team_workload_reports_authorized_tasks_and_updates_on_edit(self):
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+        from bs4 import BeautifulSoup
+
+        owner = self.request("owner")
+        member = self.request("member")
+        outsider = self.request("observer")
+        today = datetime.now(ZoneInfo("Europe/Moscow")).date()
+        with self.m.SessionLocal.begin() as db:
+            db.add_all([
+                self.m.ProjectDB(id="test-workload-team", user_id="owner", name="Анализ"),
+                self.m.ProjectDB(id="test-workload-private", user_id="observer", name="Скрытый проект"),
+                self.m.ProjectMemberDB(id="test-workload-member", project_id="test-workload-team", username="member"),
+            ])
+            for index, (status, offset) in enumerate((("В работе", -1), ("Открыто", 1), ("Завершено", -2))):
+                db.add(self.m.ProjectTaskDB(id=f"test-workload-task-{index}", project_id="test-workload-team",
+                                           title=f"Проверка {index}", assignee="member", status=status,
+                                           end_date=(today + timedelta(days=offset)).isoformat()))
+            db.add(self.m.ProjectTaskDB(id="test-workload-hidden", project_id="test-workload-private",
+                                       title="Закрытая задача", assignee="member", end_date=(today + timedelta(days=1)).isoformat()))
+
+        url = self.prefix + "/api/projects/team/workload"
+
+        def get_metrics(client):
+            response = client.get(url)
+            self.assertEqual(200, response.status_code)
+            self.assertNotIn("Закрытая задача", response.text)
+            row = BeautifulSoup(response.text, "html.parser").select_one("[data-employee='member']")
+            return {cell["data-metric"]: int(cell.get_text()) for cell in row.select("[data-metric]")}, row
+
+        counts, row = get_metrics(owner)
+        self.assertEqual({"assigned": 3, "in_progress": 1, "done": 1, "overdue": 1}, counts)
+        self.assertIn("Проверка 1", row.get_text())
+        self.assertNotIn("Проверка 0", row.get_text())
+        self.assertEqual(counts, get_metrics(member)[0])
+        self.assertNotIn("Проверка 1", outsider.get(url).text)
+        self.assertEqual(401, self.request().get(url).status_code)
+        edit = owner.put(self.prefix + "/api/projects/test-workload-team/tasks/test-workload-task-0",
+                         json={"status": "Завершено"})
+        self.assertEqual(200, edit.status_code)
+        self.assertEqual({"assigned": 3, "in_progress": 0, "done": 2, "overdue": 0}, get_metrics(member)[0])
+
+    def test_inventory_qr_routes_follow_existing_object_permissions(self):
+        owner = self.request("owner")
+        outsider = self.request("observer")
+        guest = self.request()
+        with self.m.SessionLocal.begin() as db:
+            db.add_all([
+                self.m.EquipmentDB(id="test-qr-meter", owner_id="owner", name="Фотометр"),
+                self.m.ReagentDB(id="test-qr-dye", user_id="owner", name="Краситель"),
+                self.m.ConsumableDB(id="test-qr-cuvette", user_id="owner", name="Кюветы"),
+            ])
+        for kind, item in (("equipment", "test-qr-meter"), ("reagent", "test-qr-dye"), ("consumable", "test-qr-cuvette")):
+            card = self.prefix + f"/inventory/{kind}/{item}"
+            code = self.prefix + f"/api/inventory/{kind}/{item}/qr"
+            sign_in = guest.get(card, follow_redirects=False)
+            self.assertEqual(302, sign_in.status_code)
+            self.assertIn("name=\"next\"", guest.get(sign_in.headers["location"]).text)
+            self.assertEqual(401, guest.get(code).status_code)
+            self.assertEqual(404, outsider.get(card).status_code)
+            self.assertEqual(404, outsider.get(code).status_code)
+            self.assertEqual(404, outsider.get(card + "/print").status_code)
+            self.assertIn("Печать этикетки", owner.get(card).text)
+            label = owner.get(code, params={"download": "true"})
+            self.assertTrue(label.content.startswith(b"\x89PNG"))
+            self.assertIn("attachment", label.headers["content-disposition"])
+            self.assertIn("50mm 60mm", owner.get(card + "/print").text)
+        good = guest.post(self.prefix + "/login", follow_redirects=False, data={
+            "username": "owner", "password": self.password, "next": card,
+        })
+        self.assertEqual(card, good.headers["location"])
+        bad = guest.post(self.prefix + "/login", follow_redirects=False, data={
+            "username": "owner", "password": self.password, "next": "//example.test/",
+        })
+        self.assertTrue(bad.headers["location"].startswith(self.prefix + "/dashboard"))
 
     def test_image_access_and_attachment_quota(self):
         owner = self.request("owner")

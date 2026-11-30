@@ -7,6 +7,8 @@ import secrets
 import threading
 import io
 from urllib.parse import quote, urlencode, urlparse, parse_qs, unquote_plus
+from typing import Literal
+from zoneinfo import ZoneInfo
 import base64
 import re
 import subprocess
@@ -368,6 +370,11 @@ def clear_session_cookie(response: RedirectResponse) -> RedirectResponse:
 def redirect_to_dashboard(username: str, db: Session | None = None) -> RedirectResponse:
     resp = RedirectResponse(url=f"{BASE_PATH}/dashboard?user={username}", status_code=302)
     return attach_session_cookie(resp, username, db)
+
+
+def _inventory_return_path(value: str) -> str:
+    pattern = re.escape(BASE_PATH) + r"/inventory/(?:equipment|reagent|consumable)/[a-zA-Z0-9_-]{1,80}"
+    return value if re.fullmatch(pattern, value) else ""
 
 
 def path_is_public(path: str) -> bool:
@@ -2585,7 +2592,11 @@ async def session_auth_middleware(request: Request, call_next):
     if not path_is_public(path) and not session_user:
         if path.startswith("/api/"):
             return JSONResponse({"error": "LoginRequired"}, status_code=401)
-        return RedirectResponse(url=f"{BASE_PATH}/login?error=LoginRequired", status_code=302)
+        target = _inventory_return_path(f"{BASE_PATH}{path}")
+        query = {"error": "LoginRequired"}
+        if target:
+            query["next"] = target
+        return RedirectResponse(url=f"{BASE_PATH}/login?{urlencode(query)}", status_code=302)
 
     # Plan for templates: prefer session identity
     plan_user = session_user or query_user
@@ -3499,8 +3510,9 @@ async def login_page(request: Request, error: str = None):
 async def auth_page(request: Request, mode: str = "login", error: str = ""):
     # Already logged in → home
     session_user = get_session_username(request)
+    next_path = _inventory_return_path(request.query_params.get("next", ""))
     if session_user and not error:
-        return RedirectResponse(url=f"{BASE_PATH}/dashboard?user={session_user}", status_code=302)
+        return RedirectResponse(url=next_path or f"{BASE_PATH}/dashboard?user={session_user}", status_code=302)
     if mode not in ("login", "register"):
         mode = "login"
     return templates.TemplateResponse(
@@ -3509,6 +3521,7 @@ async def auth_page(request: Request, mode: str = "login", error: str = ""):
         {
             "mode": mode,
             "error": error,
+            "next_path": next_path,
             "msg": request.query_params.get("msg", ""),
             "yandex_enabled": yandex_oauth_enabled(),
             "recovery_enabled": password_mail_enabled(),
@@ -3518,16 +3531,25 @@ async def auth_page(request: Request, mode: str = "login", error: str = ""):
     )
 
 @app.post("/login")
-async def login(request: Request, username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
+async def login(request: Request, username: str = Form(...), password: str = Form(...),
+                next: str = Form(""), db: Session = Depends(get_db)):
     ip = _password_request_source(request)
+    next_path = _inventory_return_path(next)
+
+    def retry(error):
+        query = {"error": error}
+        if next_path:
+            query["next"] = next_path
+        return RedirectResponse(url=f"{BASE_PATH}/login?{urlencode(query)}", status_code=302)
+
     if not (
         _password_rate_allows(db, "login-source", ip, 100, 300)
         and _password_rate_allows(db, "login-user-source", f"{ip}\0{username.strip().lower()}", 12, 300)
     ):
-        return RedirectResponse(url=f"{BASE_PATH}/login?error=TooManyAttempts", status_code=302)
+        return retry("TooManyAttempts")
     user = find_user_by_login(db, username)
     stored = user.password if user and user.is_banned != "true" else None
-    failed = RedirectResponse(url=f"{BASE_PATH}/login?error=InvalidCredentials", status_code=302)
+    failed = retry("InvalidCredentials")
     if not await run_in_threadpool(verify_password, stored, password):
         return failed
     username = user.username
@@ -3540,6 +3562,8 @@ async def login(request: Request, username: str = Form(...), password: str = For
     if updated != 1:
         return failed
     db.add(AuditLogDB(user_id=username, action="login", entity_type="user", entity_id=username, ip_address=ip))
+    if next_path:
+        return attach_session_cookie(RedirectResponse(url=next_path, status_code=302), username, db)
     return redirect_to_dashboard(username, db)
 
 @app.post("/register")
@@ -3708,6 +3732,7 @@ async def logout(request: Request, db: Session = Depends(get_db)):
 async def auth_yandex(
     mode: str = Query("login"),
     agree_marketing: bool = Query(False),
+    next: str = Query(""),
 ):
     if not yandex_oauth_enabled():
         return RedirectResponse(url=f"{BASE_PATH}/login?error=YandexNotConfigured", status_code=302)
@@ -3717,6 +3742,7 @@ async def auth_yandex(
         {
             "mode": mode,
             "marketing": agree_marketing,
+            "next": _inventory_return_path(next) if mode == "login" else "",
             "ts": time.time(),
             "nonce": secrets.token_hex(8),
         }
@@ -3850,6 +3876,9 @@ async def auth_yandex_callback(
             status_code=302,
         )
         return attach_session_cookie(resp, user.username)
+    next_path = _inventory_return_path(state_data.get("next") or "")
+    if next_path:
+        return attach_session_cookie(RedirectResponse(url=next_path, status_code=302), user.username)
     return redirect_to_dashboard(user.username)
 
 # ── Dashboard ──
@@ -3938,6 +3967,68 @@ def _owned_experiment(db: Session, request: Request, exp_id: str) -> ExperimentD
 def _projects_for_user(db: Session, username: str):
     joined = db.query(ProjectMemberDB.project_id).filter(ProjectMemberDB.username == username)
     return db.query(ProjectDB).filter((ProjectDB.user_id == username) | ProjectDB.id.in_(joined))
+
+
+def _team_workload(db: Session, username: str) -> list[dict]:
+    projects = {project.id: project for project in _projects_for_user(db, username)}
+    if not projects:
+        return []
+    members = {project.user_id for project in projects.values()}
+    members.update(name for (name,) in db.query(ProjectMemberDB.username).filter(
+        ProjectMemberDB.project_id.in_(projects)
+    ))
+    tasks = db.query(ProjectTaskDB).filter(ProjectTaskDB.project_id.in_(projects)).all()
+    members.update(task.assignee.strip() for task in tasks if task.assignee)
+    people = {
+        user.username: user.display_name or user.username
+        for user in db.query(UserDB).filter(UserDB.username.in_(members))
+    }
+    rows = {
+        name: {"username": name, "name": people.get(name, name), "assigned": 0,
+               "in_progress": 0, "done": 0, "overdue": 0, "deadlines": []}
+        for name in members if name
+    }
+    today = datetime.datetime.now(ZoneInfo("Europe/Moscow")).date()
+    for task in tasks:
+        row = rows.get((task.assignee or "").strip())
+        if row is None:
+            continue
+        row["assigned"] += 1
+        if task.status in {"Завершено", "Выполнено"}:
+            row["done"] += 1
+            continue
+        if task.status == "В работе":
+            row["in_progress"] += 1
+        try:
+            deadline = datetime.date.fromisoformat((task.end_date or "").strip())
+        except ValueError:
+            continue
+        if deadline < today:
+            row["overdue"] += 1
+        else:
+            row["deadlines"].append({
+                "date": deadline.isoformat(), "label": deadline.strftime("%d.%m.%Y"),
+                "title": task.title, "project_id": task.project_id, "project_name": projects[task.project_id].name,
+            })
+    for row in rows.values():
+        row["deadlines"] = sorted(row["deadlines"], key=lambda item: (item["date"], item["title"]))[:3]
+    return sorted(rows.values(), key=lambda row: (row["name"].casefold(), row["username"]))
+
+
+@app.get("/projects/team", response_class=HTMLResponse)
+async def team_workload_page(request: Request, db: Session = Depends(get_db)):
+    username = _active_username(request)
+    return templates.TemplateResponse(request, "team_workload.html", {
+        "user": username, "active_page": "projects", "rows": _team_workload(db, username),
+    }, headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/projects/team/workload", response_class=HTMLResponse)
+async def team_workload_rows(request: Request, db: Session = Depends(get_db)):
+    username = _active_username(request)
+    return templates.TemplateResponse(request, "team_workload_rows.html", {
+        "user": username, "rows": _team_workload(db, username),
+    }, headers={"Cache-Control": "private, no-store"})
 
 
 def _require_project(db: Session, request: Request, project_id: str, *, owner_only: bool = False) -> ProjectDB:
@@ -4103,6 +4194,7 @@ async def experiment_detail(request: Request, user: str, exp_id: str, viewing_us
             "fr_status": "none",
             "active_page": "dashboard",
             "public_error": public_error,
+            "report_templates": EXPERIMENT_REPORT_TEMPLATES,
         }
     )
 
@@ -5506,6 +5598,70 @@ def _equipment_for_user(db: Session, request: Request, equipment_id: str) -> Equ
     return equipment
 
 
+INVENTORY_KINDS = {
+    "equipment": "Оборудование",
+    "reagent": "Реактив",
+    "consumable": "Расходный материал",
+}
+
+
+def _inventory_object(db: Session, request: Request, kind: str, item_id: str):
+    if kind == "equipment":
+        return _equipment_for_user(db, request, item_id)
+    model = {"reagent": ReagentDB, "consumable": ConsumableDB}.get(kind)
+    if model is not None:
+        item = db.get(model, item_id)
+        if item and item.user_id == _active_username(request):
+            return item
+    raise HTTPException(404, "Объект не найден.")
+
+
+@app.get("/inventory/{kind}/{item_id}", response_class=HTMLResponse)
+async def inventory_card(request: Request, kind: str, item_id: str, db: Session = Depends(get_db)):
+    item = _inventory_object(db, request, kind, item_id)
+    if kind == "equipment":
+        status = {"available": "Доступно", "in_use": "Используется", "maintenance": "На обслуживании"}
+        fields = [("Описание", item.description), ("Владелец", item.owner_id), ("Статус", status.get(item.status))]
+        back_path = "/equipment"
+    else:
+        fields = [("Категория", item.category), ("Остаток", f"{item.amount} {item.unit}"),
+                  ("Минимальный остаток", f"{item.min_amount} {item.unit}"), ("Местоположение", item.location),
+                  ("Поставщик", item.supplier)]
+        if kind == "reagent":
+            fields.extend([("Концентрация", item.concentration), ("Срок годности", item.expiry)])
+        else:
+            fields.append(("Комментарий", item.comment))
+        back_path = "/reagents?tab=consumables" if kind == "consumable" else "/reagents"
+    return templates.TemplateResponse(request, "inventory_card.html", {
+        "user": _active_username(request), "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
+        "fields": fields, "back_path": back_path,
+        "active_page": "equipment" if kind == "equipment" else "reagents",
+    }, headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/inventory/{kind}/{item_id}/qr")
+def inventory_qr(request: Request, kind: str, item_id: str, download: bool = False, db: Session = Depends(get_db)):
+    import qrcode
+
+    item = _inventory_object(db, request, kind, item_id)
+    target = f"{SITE_ORIGIN}{BASE_PATH}/inventory/{kind}/{quote(item.id, safe='')}"
+    image = io.BytesIO()
+    qrcode.make(target, box_size=12, border=4).save(image, format="PNG")
+    headers = {"Cache-Control": "private, no-store"}
+    if download:
+        safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", item.id)
+        headers["Content-Disposition"] = f'attachment; filename="{kind}-{safe_id}-qr.png"'
+    return Response(image.getvalue(), media_type="image/png", headers=headers)
+
+
+@app.get("/inventory/{kind}/{item_id}/print", response_class=HTMLResponse)
+async def inventory_print(request: Request, kind: str, item_id: str, db: Session = Depends(get_db)):
+    item = _inventory_object(db, request, kind, item_id)
+    return templates.TemplateResponse(request, "inventory_print.html", {
+        "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
+    }, headers={"Cache-Control": "private, no-store"})
+
+
 @app.post("/api/equipment/book")
 async def book_equipment(request: Request, db: Session = Depends(get_db)):
     body = await request.json()
@@ -5842,15 +5998,18 @@ def _parse_html_export_blocks(html: str, allowed_media: set[str] | None = None) 
         if table.find_parent("table"):
             continue
         rows = []
+        header_rows = 0
         for row in table.find_all("tr"):
             if row.find_parent("table") is not table:
                 continue
             cells = row.find_all(("th", "td"), recursive=False)
             if cells:
+                if header_rows == len(rows) and (row.find_parent("thead") or all(cell.name == "th" for cell in cells)):
+                    header_rows += 1
                 rows.append([cell.get_text(" ", strip=True) for cell in cells])
         token = soup.new_tag("bb-export-table")
         token["data-index"] = str(len(tables))
-        tables.append(rows)
+        tables.append((rows, header_rows))
         table.replace_with(token)
 
     class _Parser(HTMLParser):
@@ -5890,10 +6049,11 @@ def _parse_html_export_blocks(html: str, allowed_media: set[str] | None = None) 
                 index = attrs_d.get("data-index", "")
                 if index.isdecimal() and int(index) < len(tables):
                     self._flush_text()
-                    rows = tables[int(index)]
+                    rows, header_rows = tables[int(index)]
                     if rows:
                         width = max(map(len, rows))
-                        self.blocks.append({"type": "table", "rows": [row + [""] * (width - len(row)) for row in rows]})
+                        self.blocks.append({"type": "table", "rows": [row + [""] * (width - len(row)) for row in rows],
+                                            "header_rows": header_rows})
                 return
             if tag in ("script", "style", "button", "svg"):
                 self._skip += 1
@@ -5999,6 +6159,7 @@ def _build_docx_bytes(meta: dict) -> bytes:
     from docx import Document  # type: ignore
     from docx.shared import Cm, Pt, RGBColor  # type: ignore
     from docx.enum.text import WD_ALIGN_PARAGRAPH  # type: ignore
+    from docx.oxml import OxmlElement
 
     doc = Document()
     title = doc.add_heading(meta["title"], level=0)
@@ -6048,6 +6209,8 @@ def _build_docx_bytes(meta: dict) -> bytes:
             rows = block["rows"]
             table = doc.add_table(rows=len(rows), cols=len(rows[0]))
             table.style = "Table Grid"
+            for header_row in table.rows[:block["header_rows"]]:
+                header_row._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
             for tr, values in zip(table.rows, rows):
                 for cell, value in zip(tr.cells, values):
                     cell.text = value
@@ -6102,8 +6265,8 @@ def _build_pdf_bytes(meta: dict) -> bytes:
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(name="ExportTitle", fontName=font_bold, fontSize=18, leading=22, spaceAfter=8, alignment=TA_LEFT))
     styles.add(ParagraphStyle(name="ExportMeta", fontName=font_name, fontSize=9, leading=12, textColor="#555555", spaceAfter=14))
-    styles.add(ParagraphStyle(name="ExportH1", fontName=font_bold, fontSize=14, leading=18, spaceBefore=10, spaceAfter=6))
-    styles.add(ParagraphStyle(name="ExportH2", fontName=font_bold, fontSize=12, leading=16, spaceBefore=8, spaceAfter=4))
+    styles.add(ParagraphStyle(name="ExportH1", fontName=font_bold, fontSize=14, leading=18, spaceBefore=10, spaceAfter=6, keepWithNext=True))
+    styles.add(ParagraphStyle(name="ExportH2", fontName=font_bold, fontSize=12, leading=16, spaceBefore=8, spaceAfter=4, keepWithNext=True))
     styles.add(ParagraphStyle(name="ExportBody", fontName=font_name, fontSize=10, leading=14, spaceAfter=6))
     styles.add(ParagraphStyle(name="ExportCode", fontName="Courier", fontSize=8, leading=10, spaceAfter=8))
 
@@ -6153,7 +6316,8 @@ def _build_pdf_bytes(meta: dict) -> bytes:
                 story.append(Paragraph(esc(f"[Изображение: {(os.path.basename(path) if isinstance(path, str) else 'встроенное фото')}]"), styles["ExportBody"]))
         elif kind == "table":
             rows = [[Paragraph(esc(value), styles["ExportBody"]) for value in row] for row in block["rows"]]
-            table = Table(rows, colWidths=[doc.width / len(rows[0])] * len(rows[0]), splitInRow=1)
+            table = Table(rows, colWidths=[doc.width / len(rows[0])] * len(rows[0]), splitInRow=1,
+                          repeatRows=min(block["header_rows"], len(rows) - 1))
             table.setStyle(TableStyle([
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -6262,6 +6426,74 @@ def _build_pptx_bytes(meta: dict) -> bytes:
 def _export_filename(prefix: str, node_id: str, ext: str) -> str:
     safe = re.sub(r"[^\w.-]+", "_", str(node_id))[:40]
     return f"{prefix}_{safe}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.{ext}"
+
+
+EXPERIMENT_REPORT_TEMPLATES = {
+    "lab": "Лабораторный отчёт с оглавлением",
+    "journal": "Журнал этапов",
+}
+
+
+def _experiment_report_meta(db: Session, experiment: ExperimentDB, template: str) -> dict:
+    notes = {}
+    for note in db.query(NodeNotesDB).filter_by(exp_id=experiment.id).order_by(NodeNotesDB.revision.desc(), NodeNotesDB.id):
+        notes.setdefault(note.node_id, note.notes_html)
+    sections = []
+    contents = []
+    for level_index, level in enumerate(experiment.levels or [], 1):
+        for stage_index, stage in enumerate(level, 1):
+            title = (stage.get("title") or "").strip() or "Этап без названия"
+            number = f"{level_index}.{stage_index}" if len(level) > 1 else str(level_index)
+            contents.append(f"<li>{number}. {_html.escape(title)}</li>")
+            notes_html = sanitize_note_html(notes.get(stage["id"]) or "")
+            if not notes_html.strip():
+                stage_content = (stage.get("content") or "").strip() or "Запись этапа пока отсутствует."
+                notes_html = f"<p>{_html.escape(stage_content)}</p>"
+            sections.append(f"<h2>{number}. {_html.escape(title)}</h2>{notes_html}")
+
+    blocks = []
+    if template == "lab":
+        if experiment.description:
+            blocks.append(f"<h2>Описание эксперимента</h2><p>{_html.escape(experiment.description)}</p>")
+        if contents:
+            blocks.append("<h2>Оглавление</h2><ul>" + "".join(contents) + "</ul>")
+    blocks.extend(sections or ["<p>В эксперименте пока нет этапов.</p>"])
+    owner = db.get(UserDB, experiment.user_id)
+    return {
+        "title": "Отчёт по эксперименту" if template == "lab" else "Журнал этапов эксперимента",
+        "experiment": experiment.name,
+        "author": (owner.display_name or owner.username) if owner else experiment.user_id,
+        "date": datetime.datetime.now().strftime("%d.%m.%Y"),
+        "html": "".join(blocks),
+        "media": {name for (name,) in db.query(MediaUploadDB.filename).filter_by(exp_id=experiment.id)},
+    }
+
+
+@app.get("/api/experiment/{exp_id}/report")
+async def export_experiment_report(
+    request: Request,
+    exp_id: str,
+    format: Literal["pdf", "docx"] = "pdf",
+    template: Literal["lab", "journal"] = "lab",
+    db: Session = Depends(get_db),
+):
+    experiment = _owned_experiment(db, request, exp_id)
+    meta = _experiment_report_meta(db, experiment, template)
+    render = _build_pdf_bytes if format == "pdf" else _build_docx_bytes
+    media_type = ("application/pdf" if format == "pdf"
+                  else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    try:
+        data = await run_in_threadpool(render, meta)
+    except ImportError:
+        raise HTTPException(501, "Экспорт в этот формат недоступен.")
+    except Exception:
+        logging.getLogger(__name__).exception("Не удалось сформировать отчёт по эксперименту")
+        raise HTTPException(500, "Не удалось сформировать отчёт.")
+    filename = _export_filename("experiment", exp_id, format)
+    return Response(data, media_type=media_type, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "private, no-store",
+    })
 
 
 @app.get("/api/node/export_docx")

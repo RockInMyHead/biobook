@@ -9,6 +9,10 @@ on:
         description: "Skip IndexNow ping after deploy"
         type: boolean
         default: false
+      demo_public_key:
+        description: "Provision the BioLab demo and encrypt the new password to this Base64-encoded RSA public key"
+        type: string
+        required: false
 
 concurrency:
   group: deploy-production
@@ -62,6 +66,7 @@ jobs:
           exit 1
 
       - name: Sync web tree
+        if: ${{ !inputs.demo_public_key }}
         run: |
           set -euo pipefail
           test -f "$HOME/.ssh/config"
@@ -76,6 +81,7 @@ jobs:
             web/ lj-prod:/tmp/biobook-web-release/
 
       - name: Install & restart biobook
+        if: ${{ !inputs.demo_public_key }}
         env:
           GIT_SHA: ${{ github.sha }}
         run: |
@@ -96,8 +102,9 @@ jobs:
           esac
           test -x "$service_python"
           argon2_requirement=$(grep -xE 'argon2-cffi==[^[:space:]]+' "$SRC/requirements.txt")
-          sudo "$service_python" -m pip install "$argon2_requirement"
-          sudo "$service_python" -c 'import argon2'
+          qr_requirement=$(grep -xE 'qrcode==[^[:space:]]+' "$SRC/requirements.txt")
+          sudo "$service_python" -m pip install "$argon2_requirement" "$qr_requirement"
+          sudo "$service_python" -c 'import argon2, qrcode'
 
           # Retain a protected SQLite snapshot before changing the password migration code.
           if ! cmp -s "$SRC/services/password_hasher.py" "$DST/services/password_hasher.py"; then
@@ -147,8 +154,50 @@ jobs:
           echo "DEPLOY_OK sha=${GIT_SHA:-unknown}"
           REMOTE
 
+      - name: Provision BioLab demo
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.demo_public_key != '' }}
+        env:
+          DEMO_PUBLIC_KEY: ${{ inputs.demo_public_key }}
+        run: |
+          set -euo pipefail
+          [[ "$DEMO_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{300,2048}={0,2}$ ]]
+          printf '%s' "$DEMO_PUBLIC_KEY" | base64 -d | openssl pkey -pubin -noout
+          upload_dir=$(ssh lj-prod 'mktemp -d /tmp/biolab-demo.XXXXXXXX')
+          [[ "$upload_dir" =~ ^/tmp/biolab-demo\.[A-Za-z0-9]{8}$ ]]
+          trap 'ssh lj-prod "rm -f -- $upload_dir/seed.py; rmdir -- $upload_dir"' EXIT
+          scp scripts/seed_biolab_demo.py "lj-prod:$upload_dir/seed.py"
+          ssh lj-prod "DEMO_PUBLIC_KEY='$DEMO_PUBLIC_KEY' SEED_UPLOAD='$upload_dir/seed.py' bash -s" <<'REMOTE'
+          set -euo pipefail
+          unit=biobook.service
+          pid=$(systemctl show --property=MainPID --value "$unit")
+          [[ "$pid" =~ ^[1-9][0-9]*$ ]]
+          service_user=$(systemctl show --property=User --value "$unit")
+          service_user=${service_user:-www-data}
+          web_dir=$(systemctl show --property=WorkingDirectory --value "$unit")
+          test "$web_dir" = /opt/bio-notebook/web
+          entrypoint=$(systemctl show --property=ExecStart --value "$unit" | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
+          case "$(basename "$entrypoint")" in
+            python*) service_python="$entrypoint" ;;
+            uvicorn) service_python=$(sed -n '1s/^#!//p' "$entrypoint") ;;
+            *) exit 1 ;;
+          esac
+          test -x "$service_python"
+          test -f "$web_dir/data/db.sqlite"
+          runtime_env=()
+          while IFS= read -r -d '' entry; do
+            case "$entry" in
+              NOTEBOOKS_PATH=*|EXPERIMENT_FILES_DIR=*|PDF_EXPORT_FONT=*|PDF_EXPORT_BOLD_FONT=*|BASE_PATH=*) runtime_env+=("$entry") ;;
+            esac
+          done < <(sudo cat "/proc/$pid/environ")
+          script_dir=$(sudo -u "$service_user" mktemp -d /tmp/biolab-seed.XXXXXXXX)
+          trap 'sudo -u "$service_user" rm -f -- "$script_dir/seed.py"; sudo -u "$service_user" rmdir -- "$script_dir"' EXIT
+          sudo -u "$service_user" tee "$script_dir/seed.py" < "$SEED_UPLOAD" >/dev/null
+          sudo -u "$service_user" env "${runtime_env[@]}" PYTHONUTF8=1 "$service_python" \
+            "$script_dir/seed.py" --web-dir "$web_dir" --provision-public-key "$DEMO_PUBLIC_KEY"
+          REMOTE
+
       - name: IndexNow ping
-        if: ${{ github.event.inputs.skip_indexnow != 'true' }}
+        if: ${{ !inputs.demo_public_key && github.event.inputs.skip_indexnow != 'true' }}
         run: |
           set -euo pipefail
           ssh lj-prod "bash -s" <<'REMOTE'

@@ -1,3 +1,4 @@
+import os
 import sys
 import unittest
 from unittest import mock
@@ -39,7 +40,7 @@ class ServiceSecurityTests(unittest.TestCase):
         purelib = sysconfig.get_path("purelib")
         self.assertTrue(env.get("PYTHONPATH"))
         if purelib:
-            self.assertIn(purelib, env["PYTHONPATH"].split(":"))
+            self.assertIn(purelib, env["PYTHONPATH"].split(os.pathsep))
 
 
 if __name__ == "__main__":

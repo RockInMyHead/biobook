@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Нагрузка команды{% endblock %}
+{% block nav_subtitle %}Нагрузка команды{% endblock %}
+{% block extra_head %}
+<style>
+    .team-list { margin: 0; padding: 0; list-style: none; }
+    .team-row { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(276px, 1.7fr) minmax(190px, 1.4fr); gap: 16px; padding: 20px; }
+    .team-row + .team-row { border-top: 1px solid var(--glass-border); }
+    .team-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
+    .team-metrics dt, .team-deadline time, .team-muted { color: var(--text-secondary); font-size: .8rem; }
+    .team-metrics dd { margin: 2px 0 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; font-weight: 700; }
+    .team-deadlines ol { margin: 4px 0 0; padding: 0; list-style: none; }
+    .team-deadline + .team-deadline { margin-top: 6px; }
+    .team-deadline a { color: var(--text-accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+    .team-deadline time { white-space: nowrap; }
+    .team-refresh[hidden] { display: none; }
+    @media (max-width: 860px) {
+        .team-row { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+        .team-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+</style>
+{% endblock %}
+{% block content %}
+<a href="{{ base_path }}/projects?user={{ user | urlencode }}" class="inline-flex items-center gap-2 text-sm mb-3"
+   style="color: var(--text-accent);"><i data-lucide="arrow-left" class="w-4 h-4" aria-hidden="true"></i> К проектам</a>
+<h1 class="text-3xl md:text-4xl font-heading tracking-tight">Нагрузка команды</h1>
+<p class="text-sm mt-2 mb-5 team-muted">Задачи и сроки сотрудников по доступным вам проектам.</p>
+<p id="team-refresh-status" class="team-refresh text-sm my-3" role="status" hidden></p>
+<section id="team-workload" class="liquid-glass rounded-xl" data-refresh-url="{{ base_path }}/api/projects/team/workload">
+    {% include "team_workload_rows.html" %}
+</section>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+(() => {
+    const list = document.getElementById('team-workload');
+    const status = document.getElementById('team-refresh-status');
+    let previous = list.innerHTML.trim();
+    let isLoading = false;
+    async function refresh() {
+        if (document.hidden || isLoading) return;
+        isLoading = true;
+        try {
+            const response = await fetch(list.dataset.refreshUrl, {cache: 'no-store'});
+            if (!response.ok) throw new Error('refresh');
+            const html = (await response.text()).trim();
+            if (html !== previous) {
+                list.innerHTML = html;
+                previous = html;
+            }
+            status.hidden = true;
+        } catch {
+            status.textContent = 'Не удалось обновить задачи. Следующая попытка через несколько секунд.';
+            status.hidden = false;
+        } finally {
+            isLoading = false;
+        }
+    }
+    window.setInterval(refresh, 5000);
+    document.addEventListener('visibilitychange', refresh);
+})();
+</script>
+{% endblock %}

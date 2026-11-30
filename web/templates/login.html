@@ -326,6 +326,7 @@
             </div>
 
             <form id="auth-form" action="{{ base_path }}/login" method="POST" novalidate>
+                {% if next_path %}<input name="next" type="hidden" value="{{ next_path }}">{% endif %}
                 <div id="row-user-email">
                     <div class="field" id="login-field-wrap">
                         <label class="label" for="username-input" id="login-field-label">Email или логин</label>
@@ -444,7 +445,9 @@
             const marketingEl = document.getElementById('agree_marketing');
             const marketing = marketingEl ? marketingEl.checked : false;
             const mode = isRegister ? 'register' : 'login';
-            window.location.href = basePath + '/auth/yandex?mode=' + mode + '&agree_marketing=' + marketing;
+            const returnPath = document.querySelector('#auth-form input[name="next"]')?.value || '';
+            window.location.href = basePath + '/auth/yandex?mode=' + mode + '&agree_marketing=' + marketing
+                + (returnPath ? '&next=' + encodeURIComponent(returnPath) : '');
         }
 
         function setAuthMode(mode) {

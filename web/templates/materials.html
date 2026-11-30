@@ -168,6 +168,7 @@
                     <td role="cell" data-label="Проект" class="py-3 pr-4" style="color: var(--text-secondary);">{{ r.project or '-' }}</td>
                     <td role="cell" data-label="Местоположение" class="py-3 pr-4" style="color: var(--text-secondary);">{{ r.location or '-' }}</td>
                     <td role="cell" class="material-actions py-3 pr-0 text-right">
+                        <a class="text-xs px-2 py-2 inline-block" href="{{ base_path }}/inventory/reagent/{{ r.id }}" style="color: var(--text-accent);" aria-label="QR-код для {{ r.name }}">QR-код</a>
                         <button type="button" class="text-xs px-2" style="color: var(--text-muted);" onmouseover="this.style.color='var(--text-main)'" onmouseout="this.style.color='var(--text-muted)'" onclick="editReagent('{{ r.id }}')">Изменить</button>
                         <button type="button" class="text-xs px-2" style="color: var(--low-stock-text);" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'" onclick="deleteReagent('{{ r.id }}')">Удалить</button>
                     </td>
@@ -235,6 +236,7 @@
                     <td role="cell" data-label="Поставщик" class="py-3 pr-4" style="color: var(--text-secondary);">{{ c.supplier or '-' }}</td>
                     <td role="cell" data-label="Комментарий" class="py-3 pr-4" style="color: var(--text-muted);">{{ c.comment or '-' }}</td>
                     <td role="cell" class="material-actions py-3 pr-0 text-right">
+                        <a class="text-xs px-2 py-2 inline-block" href="{{ base_path }}/inventory/consumable/{{ c.id }}" style="color: var(--text-accent);" aria-label="QR-код для {{ c.name }}">QR-код</a>
                         <button type="button" class="text-xs px-2" style="color: var(--text-muted);" onmouseover="this.style.color='var(--text-main)'" onmouseout="this.style.color='var(--text-muted)'" onclick="editConsumable('{{ c.id }}')">Изменить</button>
                         <button type="button" class="text-xs px-2" style="color: var(--low-stock-text);" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'" onclick="deleteConsumable('{{ c.id }}')">Удалить</button>
                     </td>
