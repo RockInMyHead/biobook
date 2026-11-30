@@ -142,7 +142,7 @@ jobs:
           # Ensure data stays writable by the service user
           sudo chown -R www-data:www-data "$DST/data" || true
 
-          for path in app.py templates/experiment_detail.html templates/materials.html templates/inventory_card.html; do
+          for path in app.py templates/experiment_detail.html templates/materials.html templates/inventory_card.html templates/inventory_print.html static/inventory-print.js; do
             cmp "$SRC/$path" "$DST/$path"
           done
 
@@ -161,7 +161,7 @@ jobs:
           test "$bn" = "301" -o "$bn" = "302"
 
           # Protected routes return 401 for guests. A 404 means the release is missing.
-          for path in /api/experiment/demo-colorimetry/report /api/inventory/consumable/demo-cuvettes/qr /api/projects/team/workload; do
+          for path in /api/experiment/demo-colorimetry/report /api/inventory/consumable/demo-cuvettes/qr /api/inventory/consumable/demo-cuvettes/label /api/projects/team/workload; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 12 "http://127.0.0.1:3001$path")
             printf '%s %s\n' "$path" "$code"
             test "$code" = "401"
@@ -174,7 +174,7 @@ jobs:
         if: ${{ !inputs.demo_public_key }}
         run: |
           set -euo pipefail
-          for path in /api/experiment/demo-colorimetry/report /api/inventory/consumable/demo-cuvettes/qr /api/projects/team/workload; do
+          for path in /api/experiment/demo-colorimetry/report /api/inventory/consumable/demo-cuvettes/qr /api/inventory/consumable/demo-cuvettes/label /api/projects/team/workload; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "https://labjournal.tech$path")
             printf '%s %s\n' "$path" "$code"
             test "$code" = "401"

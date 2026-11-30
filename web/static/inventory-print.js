@@ -1,0 +1,115 @@
+(() => {
+    'use strict';
+
+    const page = document.getElementById('label-page');
+    const code = document.getElementById('label-code');
+    const print = document.getElementById('label-print');
+    const share = document.getElementById('label-share');
+    const shareResult = document.getElementById('share-result');
+    const serialForm = document.getElementById('serial-form');
+    const serialResult = document.getElementById('serial-result');
+
+    function result(element, message, error = false) {
+        element.textContent = message;
+        element.dataset.error = String(error);
+    }
+
+    async function labelFile(format, dpi = '203') {
+        const url = new URL(page.dataset.labelUrl, window.location.href);
+        url.searchParams.set('format', format);
+        url.searchParams.set('dpi', dpi);
+        const response = await fetch(url, { cache: 'no-store' });
+        const expectedType = format === 'png' ? 'image/png' : 'application/octet-stream';
+        if (!response.ok || !response.headers.get('Content-Type')?.startsWith(expectedType)) {
+            throw new Error('label');
+        }
+        return response;
+    }
+
+    function enablePrint() { print.disabled = !code.naturalWidth; }
+    code.addEventListener('load', enablePrint);
+    enablePrint();
+    print.addEventListener('click', () => window.print());
+
+    if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
+        // Prepare the file before the click so the native share sheet retains user activation.
+        result(shareResult, 'Подготавливаем этикетку…');
+        labelFile('png').then(async response => {
+            const file = new File([await response.blob()], 'biolab-label.png', { type: 'image/png' });
+            const data = { files: [file] };
+            if (!navigator.canShare(data)) {
+                result(shareResult, 'Этот браузер не передаёт файлы. Скачайте PNG и откройте его в приложении принтера.');
+                return;
+            }
+            result(shareResult, '');
+            share.disabled = false;
+            share.addEventListener('click', async () => {
+                share.disabled = true;
+                try {
+                    await navigator.share(data);
+                    result(shareResult, 'Этикетка передана в меню телефона.');
+                } catch (error) {
+                    if (error.name !== 'AbortError') {
+                        result(shareResult, 'Не удалось передать этикетку. Можно скачать PNG.', true);
+                    }
+                } finally {
+                    share.disabled = false;
+                }
+            });
+        }).catch(() => result(shareResult, 'Не удалось подготовить этикетку. Попробуйте обновить страницу.', true));
+    } else {
+        result(shareResult, 'Скачайте PNG и откройте его в приложении принтера.');
+    }
+
+    if (navigator.serial && window.isSecureContext) {
+        serialForm.hidden = false;
+        result(serialResult, '');
+        serialForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const settings = new FormData(serialForm);
+            const button = serialForm.querySelector('[type="submit"]');
+            if (button.disabled) return;
+            button.disabled = true;
+            let port;
+            let opened = false;
+            let writer;
+            let sent = false;
+            try {
+                result(serialResult, 'Выберите порт принтера в окне браузера.');
+                port = await navigator.serial.requestPort();
+                const response = await labelFile(settings.get('protocol'), settings.get('dpi'));
+                const payload = new Uint8Array(await response.arrayBuffer());
+                await port.open({
+                    baudRate: Number(settings.get('baud')),
+                    flowControl: settings.get('flow'),
+                });
+                opened = true;
+                writer = port.writable.getWriter();
+                result(serialResult, 'Отправляем этикетку в порт…');
+                for (let offset = 0; offset < payload.length; offset += 1024) {
+                    await writer.write(payload.subarray(offset, offset + 1024));
+                }
+                await writer.close();
+                sent = true;
+            } catch (error) {
+                if (!port && (error.name === 'NotFoundError' || error.name === 'AbortError')) {
+                    result(serialResult, 'Выбор порта отменён.');
+                } else {
+                    result(serialResult, 'Не удалось отправить этикетку. Проверьте порт, скорость и протокол.', true);
+                }
+            } finally {
+                if (writer) writer.releaseLock();
+                if (opened) {
+                    try {
+                        await port.close();
+                    } catch {
+                        result(serialResult, 'Не удалось закрыть порт. Проверьте, напечаталась ли этикетка.', true);
+                        sent = false;
+                    }
+                }
+                if (sent) result(serialResult, 'Данные отправлены в порт. Проверьте этикетку на принтере.');
+                button.disabled = false;
+            }
+        });
+    }
+})();

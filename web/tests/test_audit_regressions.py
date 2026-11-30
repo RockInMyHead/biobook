@@ -317,6 +317,41 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(200, edit.status_code)
         self.assertEqual({"assigned": 3, "in_progress": 0, "done": 2, "overdue": 0}, get_metrics(member)[0])
 
+    def test_inventory_label_protocols_share_the_protected_qr_bitmap(self):
+        import re
+        import struct
+
+        owner = self.request("owner")
+        outsider = self.request("observer")
+        with self.m.SessionLocal.begin() as db:
+            db.add(self.m.ConsumableDB(id="test-print-label", user_id="owner", name="Кюветы для фотометра"))
+        url = self.prefix + "/api/inventory/consumable/test-print-label/label"
+        self.assertEqual(401, self.request().get(url).status_code)
+        self.assertEqual(404, outsider.get(url, params={"format": "zpl"}).status_code)
+        self.assertEqual(422, owner.get(url, params={"format": "unknown"}).status_code)
+        self.assertEqual(422, owner.get(url, params={"dpi": "1"}).status_code)
+        png = owner.get(url, params={"download": "true"})
+        self.assertEqual(200, png.status_code)
+        self.assertIn("attachment", png.headers["content-disposition"])
+        image = Image.open(io.BytesIO(png.content))
+        raster = image.tobytes()
+        width_bytes = image.width // 8
+        self.assertEqual(0xFF, raster[0])
+
+        tspl = owner.get(url, params={"format": "tspl"}).content
+        self.assertIn(f"BITMAP 0,0,{width_bytes},{image.height},0,".encode() + raster + b"\r\nPRINT 1,1", tspl)
+        zpl = owner.get(url, params={"format": "zpl"}).content
+        encoded = re.search(rb"\^GFA,(\d+),(\d+),(\d+),([0-9A-F]+)\^FS", zpl)
+        self.assertEqual([len(raster), len(raster), width_bytes], list(map(int, encoded.groups()[:3])))
+        self.assertEqual(bytes(byte ^ 0xFF for byte in raster), bytes.fromhex(encoded[4].decode()))
+        escpos = owner.get(url, params={"format": "escpos"}).content
+        self.assertTrue(escpos.startswith(b"\x1b@\x1dv0\x00"))
+        esc_width, esc_height = struct.unpack_from("<HH", escpos, 6)
+        self.assertLess(esc_width, width_bytes)
+        self.assertEqual(image.height, esc_height)
+        self.assertEqual(esc_width * esc_height, len(escpos[10:-1]))
+        self.assertEqual(0, escpos[10])
+
     def test_inventory_qr_routes_follow_existing_object_permissions(self):
         owner = self.request("owner")
         outsider = self.request("observer")

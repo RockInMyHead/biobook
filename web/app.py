@@ -5662,6 +5662,32 @@ async def inventory_print(request: Request, kind: str, item_id: str, db: Session
     }, headers={"Cache-Control": "private, no-store"})
 
 
+@app.get("/api/inventory/{kind}/{item_id}/label")
+def inventory_label_file(
+    request: Request, kind: str, item_id: str,
+    format: Literal["png", "zpl", "tspl", "escpos"] = "png",
+    dpi: Literal["203", "300"] = "203",
+    download: bool = False,
+    db: Session = Depends(get_db),
+):
+    from services.inventory_labels import inventory_label
+
+    item = _inventory_object(db, request, kind, item_id)
+    target = f"{SITE_ORIGIN}{BASE_PATH}/inventory/{kind}/{quote(item.id, safe='')}"
+    try:
+        label = inventory_label(target, item.name or INVENTORY_KINDS[kind],
+                                f"{INVENTORY_KINDS[kind]} · {item.id}", format, int(dpi))
+    except (OSError, ValueError, RuntimeError):
+        logging.getLogger(__name__).exception("Не удалось подготовить QR-этикетку")
+        raise HTTPException(500, "Не удалось подготовить QR-этикетку.")
+    media_type = "image/png" if format == "png" else "application/octet-stream"
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if download:
+        safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", item.id)
+        headers["Content-Disposition"] = f'attachment; filename="{kind}-{safe_id}-label.{format}"'
+    return Response(label, media_type=media_type, headers=headers)
+
+
 @app.post("/api/equipment/book")
 async def book_equipment(request: Request, db: Session = Depends(get_db)):
     body = await request.json()
