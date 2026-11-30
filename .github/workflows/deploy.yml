@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           test -f "$HOME/.ssh/config"
           test -f "$HOME/.ssh/deploy_key"
-          rsync -az --delete \
+          rsync -az --checksum --delete \
             --exclude 'data/' \
             --exclude '__pycache__/' \
             --exclude '*.pyc' \
@@ -92,6 +92,11 @@ jobs:
           DST=/opt/bio-notebook/web
           test -d "$SRC"
           test -d "$DST"
+
+          # Record the running release before replacing its files.
+          systemctl show --property=WorkingDirectory,MainPID,ActiveEnterTimestamp biobook
+          stat -c 'previous_app_modified=%y' "$DST/app.py"
+          sha256sum "$SRC/app.py" "$DST/app.py"
 
           # Install Argon2 into the interpreter used by the running service.
           entrypoint=$(systemctl show --property=ExecStart --value biobook | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
@@ -127,7 +132,7 @@ jobs:
 
           # Keep runtime data & local secrets-ish files that must not vanish
           sudo mkdir -p "$DST/data" "$DST/data/uploads"
-          sudo rsync -a --delete \
+          sudo rsync -a --checksum --delete \
             --exclude 'data/' \
             --exclude '__pycache__/' \
             --exclude '*.pyc' \
@@ -136,6 +141,10 @@ jobs:
           sudo chown -R www-data:www-data "$DST"
           # Ensure data stays writable by the service user
           sudo chown -R www-data:www-data "$DST/data" || true
+
+          for path in app.py templates/experiment_detail.html templates/materials.html templates/inventory_card.html; do
+            cmp "$SRC/$path" "$DST/$path"
+          done
 
           sudo systemctl restart biobook
 
@@ -151,8 +160,25 @@ jobs:
           echo "bio_notebook_http=$bn"
           test "$bn" = "301" -o "$bn" = "302"
 
+          # Protected routes return 401 for guests. A 404 means the release is missing.
+          for path in /api/experiment/demo-colorimetry/report /api/inventory/consumable/demo-cuvettes/qr /api/projects/team/workload; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 12 "http://127.0.0.1:3001$path")
+            printf '%s %s\n' "$path" "$code"
+            test "$code" = "401"
+          done
+
           echo "DEPLOY_OK sha=${GIT_SHA:-unknown}"
           REMOTE
+
+      - name: Verify public BioLab routes
+        if: ${{ !inputs.demo_public_key }}
+        run: |
+          set -euo pipefail
+          for path in /api/experiment/demo-colorimetry/report /api/inventory/consumable/demo-cuvettes/qr /api/projects/team/workload; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "https://labjournal.tech$path")
+            printf '%s %s\n' "$path" "$code"
+            test "$code" = "401"
+          done
 
       - name: Provision BioLab demo
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.demo_public_key != '' }}
