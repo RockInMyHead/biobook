@@ -140,16 +140,61 @@ jobs:
       - name: Upload Print Bridge archives
         if: ${{ !inputs.demo_public_key }}
         timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN: ${{ inputs.print_bridge_artifacts_run || github.run_id }}
         run: |
           set -euo pipefail
           remote_dir=/tmp/biobook-web-release/static/downloads/print-bridge
+          local_dir=web/static/downloads/print-bridge
           ssh lj-prod "mkdir -p $remote_dir"
-          pids=()
-          for platform in windows-x64 macos-arm64 macos-x64 linux-x64; do
-            test -s "web/static/downloads/print-bridge/$platform.zip"
+
+          fetch_archive_on_server() {
+            local platform=$1 checksum=$2 artifact_id url
+            artifact_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN/artifacts" \
+              -f "name=print-bridge-$platform" --jq '.artifacts[0].id') || return 1
+            [[ "$artifact_id" =~ ^[0-9]+$ ]] || return 1
+            url=$(curl -fsS --max-time 12 --output /dev/null --write-out '%{redirect_url}' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip") || return 1
+            [[ "$url" == https://* ]] || return 1
+            echo "::add-mask::$url"
+            ssh lj-prod "bash -s -- '$remote_dir' '$platform' '$checksum'" <<REMOTE
+          set -euo pipefail
+          destination=\$1
+          platform=\$2
+          checksum=\$3
+          temporary=\$(mktemp -d)
+          trap 'rm -f -- "\$temporary/artifact.zip" "\$temporary/\$platform.zip"; rmdir -- "\$temporary"' EXIT
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 \
+            --output "\$temporary/artifact.zip" -- $(printf '%q' "$url")
+          python3 -c 'from pathlib import Path; from zipfile import ZipFile; import sys; path = Path(sys.argv[1]); path.with_name(sys.argv[2]).write_bytes(ZipFile(path).read(sys.argv[2]))' \
+            "\$temporary/artifact.zip" "\$platform.zip"
+          printf '%s  %s\n' "\$checksum" "\$temporary/\$platform.zip" | sha256sum --check --status
+          mv -f -- "\$temporary/\$platform.zip" "\$destination/\$platform.zip"
+          REMOTE
+          }
+
+          upload_archive() {
+            local platform=$1 checksum
+            checksum=$(sha256sum "$local_dir/$platform.zip" | cut -d ' ' -f1)
+            if ssh lj-prod "printf '%s  %s\n' '$checksum' '$remote_dir/$platform.zip' | sha256sum --check --status" 2>/dev/null; then
+              printf '%s already present\n' "$platform"
+              return
+            fi
+            if fetch_archive_on_server "$platform" "$checksum"; then
+              printf '%s downloaded and verified on server\n' "$platform"
+              return
+            fi
             rsync -a --checksum --partial-dir=.partial --timeout=90 --info=stats1 \
               -e "ssh -F $HOME/.ssh/config" \
-              "web/static/downloads/print-bridge/$platform.zip" "lj-prod:$remote_dir/" &
+              "$local_dir/$platform.zip" "lj-prod:$remote_dir/"
+          }
+
+          pids=()
+          for platform in windows-x64 macos-arm64 macos-x64 linux-x64; do
+            test -s "$local_dir/$platform.zip"
+            upload_archive "$platform" &
             pids+=("$!")
           done
           failed=0
