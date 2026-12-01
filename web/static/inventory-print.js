@@ -8,8 +8,9 @@
     const shareResult = document.getElementById('share-result');
     const serialForm = document.getElementById('serial-form');
     const serialResult = document.getElementById('serial-result');
-    const serialHelp = document.getElementById('serial-help');
-    const copyLink = document.getElementById('copy-print-link');
+    const bridgeHelp = document.getElementById('bridge-help');
+    const bridgeButton = document.getElementById('bridge-print');
+    const bridgeOrigin = 'http://127.0.0.1:37941';
 
     function result(element, message, error = false) {
         element.textContent = message;
@@ -64,7 +65,8 @@
     }
 
     if (typeof navigator.serial?.requestPort === 'function' && window.isSecureContext) {
-        serialHelp.hidden = true;
+        bridgeHelp.hidden = true;
+        bridgeButton.classList.remove('primary');
         serialForm.hidden = false;
         result(serialResult, '');
         serialForm.addEventListener('submit', async event => {
@@ -124,15 +126,62 @@
                 button.disabled = false;
             }
         });
-    } else if (typeof navigator.clipboard?.writeText === 'function') {
-        copyLink.hidden = false;
-        copyLink.addEventListener('click', async () => {
-            try {
-                await navigator.clipboard.writeText(window.location.origin + window.location.pathname);
-                result(serialResult, 'Адрес скопирован. Вставьте его в Chrome.');
-            } catch {
-                result(serialResult, 'Скопируйте адрес из адресной строки и откройте его в Chrome.');
-            }
-        });
     }
+
+    let activeBridge;
+    bridgeButton.disabled = false;
+    bridgeButton.addEventListener('click', () => {
+        if (activeBridge && !activeBridge.closed) {
+            activeBridge.focus();
+            return;
+        }
+        const popup = window.open(bridgeOrigin + '/', '_blank', 'popup,width=560,height=610');
+        if (!popup) {
+            result(serialResult, 'Разрешите всплывающие окна для BioLab и повторите.', true);
+            return;
+        }
+        activeBridge = popup;
+        result(serialResult, 'Открываем окно Print Bridge…');
+        const id = crypto.randomUUID();
+        let ready = false;
+        const startup = setTimeout(() => {
+            result(serialResult, 'Print Bridge не ответил. Запустите мост, закройте его окно в браузере и нажмите кнопку ещё раз.', true);
+        }, 6000);
+        const detectClose = setInterval(() => {
+            if (!popup.closed) return;
+            clearTimeout(startup);
+            clearInterval(detectClose);
+            window.removeEventListener('message', receive);
+            if (activeBridge === popup) activeBridge = null;
+            if (!ready) result(serialResult, 'Запустите Print Bridge и повторите печать.', true);
+        }, 500);
+
+        async function receive(event) {
+            if (event.origin !== bridgeOrigin || event.source !== popup || popup.closed) return;
+            const message = event.data;
+            if (message?.type === 'biolab-bridge-ready') {
+                ready = true;
+                clearTimeout(startup);
+                popup.postMessage({ type: 'biolab-bridge-start', id }, bridgeOrigin);
+                result(serialResult, 'Выберите порт и подтвердите печать в окне Print Bridge.');
+                return;
+            }
+            if (!ready || message?.id !== id) return;
+            if (message.type === 'biolab-bridge-sent') {
+                result(serialResult, 'Print Bridge отправил данные в порт. Проверьте этикетку на принтере.');
+                return;
+            }
+            if (message.type !== 'biolab-bridge-request'
+                || !['tspl', 'zpl', 'escpos'].includes(message.protocol)
+                || !['203', '300'].includes(message.dpi)) return;
+            try {
+                const response = await labelFile(message.protocol, message.dpi);
+                const bytes = await response.arrayBuffer();
+                popup.postMessage({ type: 'biolab-bridge-label', id, bytes }, bridgeOrigin, [bytes]);
+            } catch {
+                popup.postMessage({ type: 'biolab-bridge-label', id }, bridgeOrigin);
+            }
+        }
+        window.addEventListener('message', receive);
+    });
 })();

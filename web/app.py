@@ -6,6 +6,8 @@ import hmac
 import secrets
 import threading
 import io
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 from urllib.parse import quote, urlencode, urlparse, parse_qs, unquote_plus
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -384,6 +386,7 @@ def path_is_public(path: str) -> bool:
         "/favicon.ico",
         "/yandex_bd93356772fa18fd.html",
         "/llms.txt",
+        "/downloads/biolab-print-bridge.zip",
     ):
         return True
     if path.startswith("/static"):
@@ -5660,6 +5663,26 @@ async def inventory_print(request: Request, kind: str, item_id: str, db: Session
     return templates.TemplateResponse(request, "inventory_print.html", {
         "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
     }, headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/downloads/biolab-print-bridge.zip", include_in_schema=False)
+def download_print_bridge():
+    directory = Path(__file__).with_name("print_bridge")
+    download = io.BytesIO()
+    with ZipFile(download, "w", ZIP_DEFLATED) as archive:
+        for filename in ("bridge.py", "bridge.js", "bridge.css", "index.html", "requirements.txt",
+                         "start-macos.sh", "start-windows.cmd", "README.txt"):
+            content = (directory / filename).read_bytes()
+            if filename == "start-macos.sh":
+                content = content.replace(b"\r\n", b"\n")
+            elif filename == "start-windows.cmd":
+                content = content.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            archive.writestr(f"biolab-print-bridge/{filename}", content)
+    return Response(download.getvalue(), media_type="application/zip", headers={
+        "Content-Disposition": 'attachment; filename="biolab-print-bridge.zip"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @app.get("/api/inventory/{kind}/{item_id}/label")

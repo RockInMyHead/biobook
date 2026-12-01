@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Этикетка {{ item.name }} | Lab-Journal</title>
-    <script src="{{ base_path }}/static/inventory-print.js?v=serial-first" defer></script>
+    <script src="{{ base_path }}/static/inventory-print.js?v=print-bridge" defer></script>
     <style>
         body { margin: 0; padding: 24px 16px; color: #172538; background: #f5f8fb; font: 15px/1.45 system-ui, sans-serif; }
         main { max-width: 860px; margin: 0 auto; }
@@ -29,8 +29,9 @@
         .actions { display: flex; flex-wrap: wrap; gap: 8px; }
         details summary { margin: 0; cursor: pointer; color: #44556a; }
         details[open] summary { margin-bottom: 10px; }
-        .serial-help { padding: 12px 14px; background: #edf5fc; border-radius: 8px; }
-        .serial-help strong { display: block; margin-bottom: 4px; }
+        #bridge-controls { margin-top: 16px; }
+        #serial-form[hidden] + #bridge-controls { margin-top: 0; }
+        #bridge-controls details { margin-top: 12px; }
         .result:not(:empty) { margin: 8px 0 0; }
         .result[data-error="true"] { color: #9b2631; }
         .label { width: 50mm; min-height: 54mm; box-sizing: border-box; padding: 2mm; text-align: center; color: #111; background: #fff; }
@@ -59,11 +60,6 @@
             <div class="controls">
                 <section aria-labelledby="serial-heading">
                     <h2 id="serial-heading">Печать через Serial-порт</h2>
-                    <div id="serial-help" class="serial-help">
-                        <strong>Откройте эту страницу в Chrome на ноутбуке</strong>
-                        <p>Safari не поддерживает подключение к Serial-порту. В Chrome войдите в BioLab и нажмите «Выбрать Serial-порт и печатать».</p>
-                        <button id="copy-print-link" type="button" hidden>Скопировать адрес страницы</button>
-                    </div>
                     <form id="serial-form" hidden>
                         <p>Подключите термопринтер к ноутбуку. Укажите протокол и скорость, которые настроены на принтере.</p>
                         <div class="options">
@@ -91,6 +87,16 @@
                         </div>
                         <button class="primary" type="submit">Выбрать Serial-порт и печатать</button>
                     </form>
+                    <div id="bridge-controls">
+                        <p id="bridge-help">В Safari подключитесь к Serial-порту через BioLab Print Bridge.</p>
+                        <button id="bridge-print" class="primary" type="button" disabled>Печать через Print Bridge</button>
+                        <details>
+                            <summary>Скачать и запустить Print Bridge</summary>
+                            <p>Распакуйте архив на компьютере с термопринтером. Для запуска нужен Python 3.10 или новее.</p>
+                            <p>На Mac введите в Терминале <code>bash</code> и пробел, перетащите туда файл <code>start-macos.sh</code> и нажмите Enter. В Windows запустите <code>start-windows.cmd</code>. Оставьте окно моста открытым.</p>
+                            <a class="action" href="{{ base_path }}/downloads/biolab-print-bridge.zip">Скачать Print Bridge</a>
+                        </details>
+                    </div>
                     <p id="serial-result" class="result" role="status"></p>
                 </section>
                 <section aria-labelledby="share-heading">
