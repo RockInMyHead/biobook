@@ -1,0 +1,84 @@
+name: Publish Print Bridge
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Print Bridge version tag (for example print-bridge-v2.0.0)"
+        type: string
+        required: true
+      artifact_run:
+        description: "Reuse archives from a build of the same Print Bridge source"
+        type: string
+        required: false
+
+jobs:
+  package:
+    if: ${{ !inputs.artifact_run }}
+    name: Print Bridge · ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-2022 }
+          - { platform: macos-arm64, runner: macos-15 }
+          - { platform: macos-x64, runner: macos-15-intel }
+          - { platform: linux-x64, runner: ubuntu-22.04 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install PyInstaller==6.14.2 -r web/print_bridge/requirements.txt
+      - run: python scripts/package-print-bridge.py ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: print-bridge-${{ matrix.platform }}
+          path: dist-print-bridge/${{ matrix.platform }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: package
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (inputs.artifact_run || needs.package.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: ${{ inputs.artifact_run || github.run_id }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release and build source
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^print-bridge-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" \
+            --jq 'select(.head_branch == "main" and (.path == ".github/workflows/deploy.yml" or .path == ".github/workflows/print-bridge.yml")) | .head_sha')
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --depth=1 origin "$source_sha"
+          git diff --exit-code "$source_sha" HEAD -- web/print_bridge scripts/package-print-bridge.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: print-bridge-*
+          path: dist-print-bridge
+          merge-multiple: true
+          run-id: ${{ inputs.artifact_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Publish four platform archives
+        run: |
+          set -euo pipefail
+          assets=()
+          for platform in windows-x64 macos-arm64 macos-x64 linux-x64; do
+            file="dist-print-bridge/$platform.zip"
+            unzip -tq "$file"
+            assets+=("$file")
+          done
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --latest=false \
+            --title "Lab-Journal Print Bridge ${RELEASE_TAG#print-bridge-v}" \
+            --notes "Portable builds of the Lab-Journal Print Bridge for Windows, macOS Apple Silicon, macOS Intel and Linux." \
+            "${assets[@]}"

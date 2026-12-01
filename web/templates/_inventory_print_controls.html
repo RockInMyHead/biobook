@@ -40,11 +40,12 @@
             <section class="label-setting">
                 <h3>Lab-Journal Print Bridge</h3>
                 <p>Локальное приложение для системных, сетевых и Serial-принтеров. Запустите его на компьютере с принтером.</p>
+                {% set bridge_release = "https://github.com/RockInMyHead/biobook/releases/download/print-bridge-v2.0.0" %}
                 <div class="label-toolbar">
-                    <a class="label-button" href="{{ base_path }}/static/downloads/print-bridge/windows-x64.zip"><i data-lucide="download" aria-hidden="true"></i> Скачать Windows</a>
-                    <a class="label-button" href="{{ base_path }}/static/downloads/print-bridge/macos-arm64.zip"><i data-lucide="download" aria-hidden="true"></i> macOS Apple</a>
-                    <a class="label-button" href="{{ base_path }}/static/downloads/print-bridge/macos-x64.zip"><i data-lucide="download" aria-hidden="true"></i> macOS Intel</a>
-                    <a class="label-button" href="{{ base_path }}/static/downloads/print-bridge/linux-x64.zip"><i data-lucide="download" aria-hidden="true"></i> Linux x64</a>
+                    <a class="label-button" href="{{ bridge_release }}/windows-x64.zip"><i data-lucide="download" aria-hidden="true"></i> Скачать Windows</a>
+                    <a class="label-button" href="{{ bridge_release }}/macos-arm64.zip"><i data-lucide="download" aria-hidden="true"></i> macOS Apple</a>
+                    <a class="label-button" href="{{ bridge_release }}/macos-x64.zip"><i data-lucide="download" aria-hidden="true"></i> macOS Intel</a>
+                    <a class="label-button" href="{{ bridge_release }}/linux-x64.zip"><i data-lucide="download" aria-hidden="true"></i> Linux x64</a>
                 </div>
                 <a class="label-link" href="{{ base_path }}/downloads/biolab-print-bridge.zip">Архив с запуском через Python</a>
             </section>
