@@ -6,6 +6,7 @@ import hmac
 import secrets
 import threading
 import io
+import asyncio
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 from urllib.parse import quote, urlencode, urlparse, parse_qs, unquote_plus
@@ -30,6 +31,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Resp
 from fastapi.responses import StreamingResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.concurrency import run_in_threadpool
 
@@ -50,11 +52,16 @@ def is_russian_email(email: str) -> bool:
 
 
 from services.experiment_graph import ExperimentGraphScopePolicy
+from services.print_bridge_relay import BridgeError, PrintBridgeRelay
 from services.telegram_inbound import TelegramInboundPolicy
 from services.yookassa_webhook import YooKassaWebhookService
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 _GRAPH_SCOPE = ExperimentGraphScopePolicy()
+_PRINT_BRIDGE = PrintBridgeRelay()
+_PRINT_AGENT_PATHS = frozenset({
+    "/api/print-bridge/agent/pair", "/api/print-bridge/agent/job", "/api/print-bridge/agent/result",
+})
 
 # Database setup
 DATABASE_DIR = "./data"
@@ -299,6 +306,11 @@ LAB_ADMIN_PATH = (os.environ.get("LAB_ADMIN_PATH", "/lab-admin") or "/lab-admin"
 if not LAB_ADMIN_PATH.startswith("/"):
     LAB_ADMIN_PATH = "/" + LAB_ADMIN_PATH
 SITE_ORIGIN = os.environ.get("SITE_ORIGIN", "https://labjournal.tech").rstrip("/")
+PRINT_BRIDGE_VERSION = Path(__file__).with_name("print_bridge").joinpath("VERSION").read_text(encoding="utf-8").strip()
+PRINT_BRIDGE_RELEASE_URL = os.environ.get(
+    "PRINT_BRIDGE_RELEASE_URL",
+    f"https://github.com/RockInMyHead/biobook/releases/download/print-bridge-v{PRINT_BRIDGE_VERSION}",
+).rstrip("/")
 YANDEX_CLIENT_ID = os.environ.get("YANDEX_CLIENT_ID", "")
 YANDEX_CLIENT_SECRET = os.environ.get("YANDEX_CLIENT_SECRET", "")
 
@@ -380,6 +392,8 @@ def _inventory_return_path(value: str) -> str:
 
 
 def path_is_public(path: str) -> bool:
+    if path in _PRINT_AGENT_PATHS:
+        return True
     if path in (
         "/",
         "/index.html",
@@ -2673,8 +2687,11 @@ async def biobook_http_exception_handler(request: Request, exc: StarletteHTTPExc
 
 @app.exception_handler(RequestValidationError)
 async def biobook_validation_exception_handler(request: Request, exc: RequestValidationError):
-    if getattr(request.scope.get("route"), "path", "") in _PASSWORD_ROUTES:
+    route = getattr(request.scope.get("route"), "path", "")
+    if route in _PASSWORD_ROUTES:
         return JSONResponse({"detail": "Некорректные данные формы"}, status_code=422)
+    if route.startswith("/api/print-bridge/"):
+        return JSONResponse({"detail": "settings"}, status_code=422, headers={"Cache-Control": "no-store"})
     return await request_validation_exception_handler(request, exc)
 
 
@@ -5642,6 +5659,7 @@ async def inventory_card(request: Request, kind: str, item_id: str, db: Session 
     return templates.TemplateResponse(request, "inventory_card.html", {
         "user": _active_username(request), "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
         "fields": fields, "back_path": back_path, "qr_target": _inventory_target(kind, item.id),
+        "bridge_release": PRINT_BRIDGE_RELEASE_URL,
         "active_page": "equipment" if kind == "equipment" else "reagents",
     }, headers={"Cache-Control": "private, no-store"})
 
@@ -5667,6 +5685,7 @@ async def inventory_print(request: Request, kind: str, item_id: str, db: Session
     return templates.TemplateResponse(request, "inventory_print.html", {
         "user": _active_username(request), "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
         "qr_target": _inventory_target(kind, item.id),
+        "bridge_release": PRINT_BRIDGE_RELEASE_URL,
         "active_page": "equipment" if kind == "equipment" else "reagents",
     }, headers={"Cache-Control": "private, no-store"})
 
@@ -5676,8 +5695,8 @@ def download_print_bridge():
     directory = Path(__file__).with_name("print_bridge")
     download = io.BytesIO()
     with ZipFile(download, "w", ZIP_DEFLATED) as archive:
-        for filename in ("bridge.py", "destinations.py", "print-windows.ps1", "bridge.js", "bridge.css",
-                         "index.html", "requirements.txt", "start-macos.sh", "start-windows.cmd", "README.txt"):
+        for filename in ("bridge.py", "destinations.py", "print-windows.ps1",
+                         "requirements.txt", "start-macos.sh", "start-windows.cmd", "README.txt"):
             content = (directory / filename).read_bytes()
             if filename == "start-macos.sh":
                 content = content.replace(b"\r\n", b"\n")
@@ -5702,24 +5721,159 @@ def inventory_label_file(
     download: bool = False,
     db: Session = Depends(get_db),
 ):
-    from services.inventory_labels import inventory_label
-
     item = _inventory_object(db, request, kind, item_id)
-    target = _inventory_target(kind, item.id)
-    try:
-        name = "Проверка печати" if diagnostic else item.name or INVENTORY_KINDS[kind]
-        caption = "Lab-Journal" if diagnostic else f"{INVENTORY_KINDS[kind]} · {item.id}"
-        label = inventory_label(SITE_ORIGIN if diagnostic else target, name, caption,
-                                format, int(dpi), width, height)
-    except (OSError, ValueError, RuntimeError):
-        logging.getLogger(__name__).exception("Не удалось подготовить QR-этикетку")
-        raise HTTPException(500, "Не удалось подготовить QR-этикетку.")
+    label = _inventory_label_bytes(kind, item, format, int(dpi), width, height, diagnostic)
     media_type = {"png": "image/png", "pdf": "application/pdf"}.get(format, "application/octet-stream")
     headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
     if download:
         safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", item.id)
         headers["Content-Disposition"] = f'attachment; filename="{kind}-{safe_id}-label.{format}"'
     return Response(label, media_type=media_type, headers=headers)
+
+
+def _inventory_label_bytes(kind, item, format, dpi, width, height, diagnostic):
+    from services.inventory_labels import inventory_label
+
+    target = _inventory_target(kind, item.id)
+    try:
+        name = "Проверка печати" if diagnostic else item.name or INVENTORY_KINDS[kind]
+        caption = "Lab-Journal" if diagnostic else f"{INVENTORY_KINDS[kind]} · {item.id}"
+        return inventory_label(SITE_ORIGIN if diagnostic else target, name, caption,
+                               format, dpi, width, height)
+    except (OSError, ValueError, RuntimeError):
+        logging.getLogger(__name__).exception("Не удалось подготовить QR-этикетку")
+        raise HTTPException(500, "Не удалось подготовить QR-этикетку.")
+
+
+class PrintBridgeJobInput(BaseModel):
+    mode: Literal["discover", "serial", "system", "raw"]
+    action: Literal["print", "test", "check", "text"] = "print"
+    kind: Literal["equipment", "reagent", "consumable"]
+    item_id: str = Field(min_length=1, max_length=160)
+    width: int = Field(default=60, ge=30, le=100)
+    height: int = Field(default=30, ge=20, le=100)
+    dpi: Literal[203, 300] = 203
+    protocol: Literal["tspl", "zpl", "escpos"] = "tspl"
+    baud: Literal[9600, 19200, 38400, 57600, 115200] = 115200
+    flow: Literal["none", "hardware"] = "none"
+    serial_port: str = Field(default="", max_length=256)
+    queue: str = Field(default="", max_length=256)
+    host: str = Field(default="", max_length=15)
+    port: int = Field(default=9100, ge=1, le=65535)
+
+
+class PrintBridgePairInput(BaseModel):
+    code: str = Field(pattern=r"^[A-Za-z0-9_-]{20}$")
+
+
+class PrintBridgePort(BaseModel):
+    id: str = Field(max_length=256)
+    name: str = Field(max_length=256)
+
+
+class PrintBridgeAgentResult(BaseModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{22}$")
+    ok: bool
+    error: Literal["port", "serial", "queues", "network", "settings"] | None = None
+    ports: list[PrintBridgePort] = Field(default_factory=list, max_length=100)
+    printers: list[str] = Field(default_factory=list, max_length=100)
+    queues_unavailable: bool = False
+
+
+def _bridge_json(value, status=200):
+    return JSONResponse(value, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@app.exception_handler(BridgeError)
+async def _print_bridge_error(request: Request, exc: BridgeError):
+    return _bridge_json({"detail": exc.code}, exc.status)
+
+
+def _bridge_owner(request):
+    if request.headers.get("X-Lab-Journal-Print") != "1":
+        raise BridgeError(403, "forbidden")
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token or not get_session_username(request):
+        raise BridgeError(401, "session")
+    return _session_digest(token)
+
+
+def _bridge_agent_token(request):
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        raise BridgeError(401, "agent-expired")
+    return token
+
+
+@app.get("/api/print-bridge/status", include_in_schema=False)
+def print_bridge_status(request: Request):
+    return _bridge_json({"state": _PRINT_BRIDGE.status(_bridge_owner(request))})
+
+
+@app.post("/api/print-bridge/pair", include_in_schema=False)
+def print_bridge_pair(request: Request):
+    return _bridge_json({"code": _PRINT_BRIDGE.start(_bridge_owner(request))})
+
+
+@app.delete("/api/print-bridge/pair", include_in_schema=False)
+def print_bridge_disconnect(request: Request):
+    _PRINT_BRIDGE.disconnect(_bridge_owner(request))
+    return _bridge_json({"state": "unpaired"})
+
+
+@app.post("/api/print-bridge/job", include_in_schema=False)
+def print_bridge_submit(request: Request, data: PrintBridgeJobInput, db: Session = Depends(get_db)):
+    owner = _bridge_owner(request)
+    state = _PRINT_BRIDGE.status(owner)
+    if state != "online":
+        raise BridgeError(409, "busy" if state == "busy" else "offline")
+    item = _inventory_object(db, request, data.kind, data.item_id)
+    if data.mode == "raw":
+        from print_bridge.destinations import raw_address
+
+        try:
+            raw_address(data.host, data.port)
+        except ValueError:
+            raise BridgeError(422, "settings") from None
+    elif data.action not in {"print", "test"}:
+        raise BridgeError(422, "settings")
+    if (data.mode == "serial" and not data.serial_port) or (data.mode == "system" and not data.queue):
+        raise BridgeError(422, "settings")
+    payload = data.model_dump(exclude={"kind", "item_id"})
+    if data.mode != "discover" and data.action in {"print", "test"}:
+        format = {"serial": data.protocol, "system": "png", "raw": "tspl"}[data.mode]
+        label = _inventory_label_bytes(data.kind, item, format, data.dpi, data.width, data.height, data.action == "test")
+        payload["label"] = base64.b64encode(label).decode("ascii")
+    return _bridge_json({"id": _PRINT_BRIDGE.submit(owner, payload)}, 202)
+
+
+@app.get("/api/print-bridge/job/{job_id}", include_in_schema=False)
+def print_bridge_job_result(request: Request, job_id: str):
+    return _bridge_json({"result": _PRINT_BRIDGE.result(_bridge_owner(request), job_id)})
+
+
+@app.post("/api/print-bridge/agent/pair", include_in_schema=False)
+def print_bridge_agent_pair(data: PrintBridgePairInput):
+    return _bridge_json({"token": _PRINT_BRIDGE.pair(data.code)})
+
+
+@app.post("/api/print-bridge/agent/job", include_in_schema=False)
+async def print_bridge_agent_poll(request: Request):
+    token = _bridge_agent_token(request)
+    for _ in range(24):
+        job = _PRINT_BRIDGE.poll(token)
+        if job is not None or await request.is_disconnected():
+            return _bridge_json({"job": job})
+        await asyncio.sleep(0.35)
+    return _bridge_json({"job": None})
+
+
+@app.post("/api/print-bridge/agent/result", include_in_schema=False)
+def print_bridge_agent_result(request: Request, data: PrintBridgeAgentResult):
+    result = data.model_dump(exclude={"id"})
+    result["printers"] = [name[:256] for name in result["printers"]]
+    _PRINT_BRIDGE.complete(_bridge_agent_token(request), data.id, result)
+    return _bridge_json({"ok": True})
 
 
 @app.post("/api/equipment/book")
@@ -7552,7 +7706,6 @@ async def clear_chat_history(request: Request, db: Session = Depends(get_db)):
     return JSONResponse({"ok": True})
 
 import sys
-import asyncio
 # Per-user kernel locks (execution moved to isolated subprocess — see kernel_worker.py)
 _kernel_exec_locks: dict[str, asyncio.Lock] = {}
 _KERNEL_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}

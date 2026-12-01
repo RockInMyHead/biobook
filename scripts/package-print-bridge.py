@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / "web" / "print_bridge"
 NAME = "Lab-Journal-Print-Bridge"
-ASSETS = ("index.html", "bridge.css", "bridge.js", "print-windows.ps1")
+ASSETS = ("print-windows.ps1",)
 
 
 def main(platform):
@@ -25,10 +25,10 @@ def main(platform):
 
     readme = (
         "Lab-Journal Print Bridge\n\n"
-        "Распакуйте архив и запустите " + binary.name + ". Оставьте его окно открытым.\n"
+        "Распакуйте архив и запустите " + binary.name + ".\n"
         "На Linux для системных очередей нужны команды CUPS lp и lpstat.\n"
-        "В карточке Lab-Journal откройте Настройки печати и выберите способ подключения.\n"
-        "Приложение принимает печать из Lab-Journal (https://labjournal.tech).\n"
+        "В настройках печати Lab-Journal получите код подключения и введите его в приложении.\n"
+        "Оставьте окно открытым и выберите принтер на сайте https://labjournal.tech.\n"
     )
     with ZipFile(dist / f"{platform}.zip", "w", ZIP_DEFLATED) as archive:
         archive.write(binary, binary.name)

@@ -1,15 +1,14 @@
-"""Loopback-only bridge for Lab-Journal labels."""
+"""Connect a local Lab-Journal Print Bridge using the code shown in print settings."""
 
 import argparse
-import hmac
+import base64
 import json
-import secrets
+import re
 import subprocess
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 if __package__:
     from .destinations import print_system, raw_address, send_raw, system_printers
@@ -17,157 +16,121 @@ else:
     from destinations import print_system, raw_address, send_raw, system_printers
 
 
-LOCAL_HOST = "127.0.0.1"
-LOCAL_PORT = 37941
 MAX_LABEL_BYTES = 384 * 1024
 BAUD_RATES = {9600, 19200, 38400, 57600, 115200}
-FILES = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/bridge.js": ("bridge.js", "text/javascript; charset=utf-8"),
-    "/bridge.css": ("bridge.css", "text/css; charset=utf-8"),
+MAC_SYSTEM_PORTS = {
+    f"/dev/{prefix}.{name}"
+    for prefix in ("cu", "tty")
+    for name in ("debug-console", "bluetooth-incoming-port", "wlan-debug")
 }
 
 
-class BridgeServer(ThreadingHTTPServer):
-    def __init__(self, address, site_origin, open_serial, list_ports):
-        super().__init__(address, BridgeHandler)
-        self.site_origin = site_origin
-        self.local_host = f"{LOCAL_HOST}:{self.server_port}"
-        self.local_origin = f"http://{self.local_host}"
-        self.token = secrets.token_urlsafe(32)
-        self.open_serial = open_serial
-        self.list_ports = list_ports
-        self.print_lock = threading.Lock()
+def printer_ports(list_ports):
+    return sorted(
+        (port for port in list_ports() if port.device.lower() not in MAC_SYSTEM_PORTS),
+        key=lambda port: (getattr(port, "vid", None) is None, port.device),
+    )
 
 
-class BridgeHandler(BaseHTTPRequestHandler):
-    timeout = 8
-    server: BridgeServer
+def print_serial(open_serial, list_ports, port, baud, flow, label):
+    if not label or baud not in BAUD_RATES or flow not in {"none", "hardware"}:
+        raise ValueError("settings")
+    if port not in {device.device for device in printer_ports(list_ports)}:
+        raise LookupError("port")
+    timeout = 10 + len(label) * 10 / baud  # 8N1 uses ten bits per byte.
+    with open_serial(port, baudrate=baud, write_timeout=timeout, rtscts=flow == "hardware") as device:
+        if device.write(label) != len(label):
+            raise OSError("incomplete serial write")
+        deadline = time.monotonic() + timeout
+        while device.out_waiting:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("serial output did not drain")
+            time.sleep(0.02)
 
-    def log_message(self, *_):
-        pass
 
-    def reply(self, status, content_type, body):
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def reply_json(self, status, value):
-        self.reply(status, "application/json", json.dumps(value).encode())
-
-    def is_local_host(self):
-        return self.headers.get_all("Host") == [self.server.local_host]
-
-    def do_GET(self):
-        if not self.is_local_host():
-            return self.reply_json(403, {"error": "forbidden"})
-        path = urlsplit(self.path).path
-        if path == "/ports":
+def execute(job, open_serial, list_ports):
+    mode = job["mode"]
+    try:
+        if mode == "discover":
+            ports = [{"id": port.device[:256], "name": (port.description or "")[:256]}
+                     for port in printer_ports(list_ports)[:100]]
             try:
-                ports = [{"id": port.device, "name": port.description} for port in self.server.list_ports()]
-            except OSError:
-                return self.reply_json(503, {"error": "ports"})
-            return self.reply_json(200, ports)
-        if path == "/printers":
-            try:
-                return self.reply_json(200, system_printers())
+                printers = [name[:256] for name in system_printers()[:100]]
             except (OSError, ValueError, subprocess.SubprocessError):
-                return self.reply_json(503, {"error": "queues"})
-        if path not in FILES:
-            return self.reply_json(404, {"error": "not-found"})
-        filename, content_type = FILES[path]
-        body = Path(__file__).with_name(filename).read_bytes()
-        if path == "/":
-            body = body.replace(b"{{TOKEN}}", self.server.token.encode())
-            body = body.replace(b"{{SITE_ORIGIN}}", self.server.site_origin.encode())
-        self.reply(200, content_type, body)
+                return {"ok": True, "ports": ports, "queues_unavailable": True}
+            return {"ok": True, "ports": ports, "printers": printers}
+        label = base64.b64decode(job.get("label", ""), validate=True)
+        if len(label) > MAX_LABEL_BYTES:
+            raise ValueError("label too large")
+        if mode == "serial":
+            print_serial(open_serial, list_ports, job["serial_port"], job["baud"], job["flow"], label)
+        elif mode == "system":
+            width, height = job["width"], job["height"]
+            if not (30 <= width <= 100 and 20 <= height <= 100):
+                raise ValueError("paper")
+            print_system(job["queue"], label, width, height)
+        elif mode == "raw":
+            if job["action"] not in {"print", "test", "check", "text"}:
+                raise ValueError("action")
+            send_raw(raw_address(job["host"], job["port"]), job["action"], label)
+        else:
+            raise ValueError("mode")
+    except (KeyError, ValueError):
+        return {"ok": False, "error": "settings"}
+    except LookupError:
+        return {"ok": False, "error": "port"}
+    except (OSError, subprocess.SubprocessError):
+        return {"ok": False, "error": {"serial": "serial", "system": "queues", "raw": "network",
+                                       "discover": "serial"}[mode]}
+    return {"ok": True}
 
-    def do_POST(self):
-        token = self.headers.get("X-BioLab-Bridge", "")
-        if (not self.is_local_host() or self.headers.get_all("Origin") != [self.server.local_origin]
-                or not token.isascii() or not hmac.compare_digest(token, self.server.token)):
-            return self.reply_json(403, {"error": "forbidden"})
-        request = urlsplit(self.path)
-        if request.path not in {"/print", "/raw", "/system"}:
-            return self.reply_json(404, {"error": "not-found"})
-        if self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
-            return self.reply_json(415, {"error": "format"})
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            settings = parse_qs(request.query, strict_parsing=True, max_num_fields=3)
-        except ValueError:
-            return self.reply_json(400, {"error": "settings"})
-        if not 0 <= length <= MAX_LABEL_BYTES:
-            return self.reply_json(400, {"error": "settings"})
-        try:
-            label = self.rfile.read(length)
-        except TimeoutError:
-            return self.reply_json(408, {"error": "incomplete"})
-        if len(label) != length:
-            return self.reply_json(400, {"error": "incomplete"})
-        if not self.server.print_lock.acquire(blocking=False):
-            return self.reply_json(409, {"error": "busy"})
-        try:
-            if request.path == "/print":
-                self.print_serial(settings, label)
-            elif request.path == "/raw":
-                self.print_raw(settings, label)
-            else:
-                self.print_queue(settings, label)
-        except (KeyError, ValueError):
-            return self.reply_json(400, {"error": "settings"})
-        except LookupError:
-            return self.reply_json(404, {"error": "port"})
-        except (OSError, subprocess.SubprocessError):
-            error = {"/print": "serial", "/raw": "network", "/system": "queues"}[request.path]
-            return self.reply_json(503, {"error": error})
-        finally:
-            self.server.print_lock.release()
-        self.reply_json(200, {"ok": True})
 
-    def print_serial(self, settings, label):
-        (port,) = settings["port"]
-        (baud,) = settings["baud"]
-        (flow,) = settings["flow"]
-        baud = int(baud)
-        if not label or baud not in BAUD_RATES or flow not in {"none", "hardware"}:
-            raise ValueError("settings")
-        if not any(port == available.device for available in self.server.list_ports()):
-            raise LookupError("port")
-        transfer_timeout = 10 + len(label) * 10 / baud  # 8N1 uses ten bits per byte.
-        with self.server.open_serial(port, baudrate=baud, write_timeout=transfer_timeout,
-                                     rtscts=flow == "hardware") as device:
-            if device.write(label) != len(label):
-                raise OSError("incomplete serial write")
-            deadline = time.monotonic() + transfer_timeout
-            while device.out_waiting:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("serial output did not drain")
-                time.sleep(0.02)
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
-    def print_raw(self, settings, label):
-        (host,) = settings["host"]
-        (port,) = settings["port"]
-        (action,) = settings["action"]
-        if action not in {"print", "test", "check", "text"}:
-            raise ValueError("action")
-        send_raw(raw_address(host, int(port)), action, label)
 
-    def print_queue(self, settings, label):
-        (name,) = settings["name"]
-        (width,) = settings["width"]
-        (height,) = settings["height"]
-        width, height = int(width), int(height)
-        if not (30 <= width <= 100 and 20 <= height <= 100):
-            raise ValueError("paper")
-        print_system(name, label, width, height)
+class BridgeClient:
+    def __init__(self, origin):
+        self.base = origin + "/api/print-bridge/agent/"
+        self.opener = build_opener(NoRedirect())
+        self.token = None
+
+    def send(self, path, body=None):
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        data = json.dumps(body if body is not None else {}).encode()
+        with self.opener.open(Request(self.base + path, data=data, headers=headers), timeout=15) as result:
+            return json.loads(result.read(600 * 1024))
+
+    def run(self, open_serial, list_ports):
+        result = None
+        offline = False
+        while True:
+            try:
+                if result is not None:
+                    self.send("result", result)
+                    result = None
+                job = self.send("job")["job"]
+                if offline:
+                    print("Соединение с Lab-Journal восстановлено.", flush=True)
+                    offline = False
+            except HTTPError as error:
+                if error.code == 401:
+                    return
+                if error.code == 404 and result is not None:
+                    result = None
+                time.sleep(2)
+                continue
+            except (OSError, ValueError):
+                if not offline:
+                    print("Нет связи с Lab-Journal. Восстанавливаем подключение…", flush=True)
+                    offline = True
+                time.sleep(2)
+                continue
+            if job is not None:
+                result = {"id": job["id"], **execute(job, open_serial, list_ports)}
 
 
 def main():
@@ -180,19 +143,31 @@ def main():
     origin = urlsplit(args.site_origin)
     if (origin.scheme not in {"https", "http"} or not origin.hostname or origin.username is not None
             or args.site_origin != f"{origin.scheme}://{origin.netloc}"
-            or not all(char.isascii() and (char.isalnum() or char in ".:-") for char in origin.netloc)
             or (origin.scheme == "http" and origin.hostname not in {"127.0.0.1", "localhost"})):
         parser.error("Use an HTTPS site origin, or an HTTP loopback origin for development.")
 
     try:
-        with BridgeServer((LOCAL_HOST, LOCAL_PORT), args.site_origin, Serial, comports) as bridge:
-            print(f"BioLab Print Bridge: {bridge.local_origin}", flush=True)
-            print("Keep this window open while printing. Press Ctrl+C to stop.", flush=True)
-            bridge.serve_forever()
-    except KeyboardInterrupt:
+        print("Lab-Journal Print Bridge", flush=True)
+        while True:
+            code = input("Введите код из настроек печати Lab-Journal: ").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{20}", code):
+                print("Введите код целиком или получите новый код на сайте.", flush=True)
+                continue
+            client = BridgeClient(args.site_origin)
+            try:
+                client.token = client.send("pair", {"code": code})["token"]
+            except HTTPError as error:
+                print("Код недействителен. Получите новый код на сайте." if error.code == 401
+                      else "Сайт недоступен. Повторите подключение.", flush=True)
+                continue
+            except (OSError, ValueError):
+                print("Нет связи с Lab-Journal. Проверьте подключение и повторите.", flush=True)
+                continue
+            print("Подключено. Оставьте это окно открытым. Ctrl+C завершает работу.", flush=True)
+            client.run(Serial, comports)
+            print("Подключение завершилось. Получите новый код в настройках печати.", flush=True)
+    except (KeyboardInterrupt, EOFError):
         pass
-    except OSError as error:
-        parser.exit(1, f"Could not start BioLab Print Bridge: {error}\n")
 
 
 if __name__ == "__main__":

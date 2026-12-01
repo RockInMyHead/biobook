@@ -1,5 +1,7 @@
 <section class="label-panel liquid-glass" id="label-page"
          data-label-url="{{ base_path }}/api/inventory/{{ kind }}/{{ item.id }}/label"
+         data-bridge-url="{{ base_path }}/api/print-bridge"
+         data-kind="{{ kind }}" data-item-id="{{ item.id }}"
          data-qr-target="{{ qr_target }}" aria-labelledby="label-heading">
     <h2 class="label-heading" id="label-heading"><i data-lucide="qr-code" aria-hidden="true"></i> QR-код</h2>
     <div class="label-toolbar">
@@ -37,17 +39,28 @@
             <form method="dialog"><button class="label-icon-button" aria-label="Закрыть настройки"><i data-lucide="x" aria-hidden="true"></i></button></form>
         </div>
         <div class="label-dialog-body">
-            <section class="label-setting">
+            <section class="label-setting" id="label-bridge">
                 <h3>Lab-Journal Print Bridge</h3>
-                <p>Локальное приложение для системных, сетевых и Serial-принтеров. Запустите его на компьютере с принтером.</p>
-                {% set bridge_release = "https://github.com/RockInMyHead/biobook/releases/download/print-bridge-v2.0.0" %}
+                <p>Запустите мост на компьютере с принтером и введите в нём код подключения.</p>
+                <p id="label-bridge-state" class="label-bridge-state" role="status">Print Bridge ещё не проверен.</p>
+                <div class="label-actions">
+                    <button class="label-button" id="label-pair-start" type="button">Получить код подключения</button>
+                    <button class="label-button" id="label-pair-stop" type="button" hidden>Отключить мост</button>
+                </div>
+                <div class="label-bridge-code" id="label-bridge-code" hidden>
+                    <p>Вставьте код в окно Print Bridge. Код действует пять минут.</p>
+                    <output id="label-pair-code" aria-label="Код подключения"></output>
+                    <button class="label-button" id="label-pair-copy" type="button">Копировать код</button>
+                </div>
+                {% if bridge_release %}
                 <div class="label-toolbar">
                     <a class="label-button" href="{{ bridge_release }}/windows-x64.zip"><i data-lucide="download" aria-hidden="true"></i> Скачать Windows</a>
                     <a class="label-button" href="{{ bridge_release }}/macos-arm64.zip"><i data-lucide="download" aria-hidden="true"></i> macOS Apple</a>
                     <a class="label-button" href="{{ bridge_release }}/macos-x64.zip"><i data-lucide="download" aria-hidden="true"></i> macOS Intel</a>
                     <a class="label-button" href="{{ bridge_release }}/linux-x64.zip"><i data-lucide="download" aria-hidden="true"></i> Linux x64</a>
                 </div>
-                <a class="label-link" href="{{ base_path }}/downloads/biolab-print-bridge.zip">Архив с запуском через Python</a>
+                {% endif %}
+                <a class="label-link" href="{{ base_path }}/downloads/biolab-print-bridge.zip">Скачать Print Bridge для запуска через Python</a>
             </section>
             <section class="label-setting label-setting-network">
                 <h3>Wi‑Fi RAW 9100</h3>
@@ -73,7 +86,7 @@
             <section class="label-setting">
                 <h3>Serial (COM-порт)</h3>
                 <p>Для термопринтеров, которые определяются в системе как Serial или USB‑Serial.</p>
-                <form id="serial-form" hidden>
+                <form id="serial-form">
                     <div class="label-setting-fields">
                         <label>Протокол
                             <select name="protocol"><option value="tspl">TSPL / TSPL2</option><option value="zpl">ZPL</option><option value="escpos">ESC/POS</option></select>
@@ -89,8 +102,13 @@
                         </label>
                     </div>
                 </form>
+                <div id="label-serial-device" hidden>
+                    <label>Serial-порт в Print Bridge<select id="label-serial-port"></select></label>
+                    <p id="label-serial-hint">Обновите список после подключения принтера.</p>
+                </div>
                 <div class="label-actions">
                     <button type="button" class="label-button" id="serial-connect"><i data-lucide="cable" aria-hidden="true"></i> Подключить через Serial</button>
+                    <button type="button" class="label-button" id="label-refresh-ports">Обновить список портов</button>
                     <button type="button" class="label-button" id="bridge-print">Печать через Print Bridge</button>
                     <button type="button" class="label-button" id="label-diagnostics">Расширенная диагностика</button>
                 </div>
@@ -99,7 +117,11 @@
             <section class="label-setting">
                 <h3>Системные принтеры</h3>
                 <button type="button" class="label-button" id="label-scan"><i data-lucide="printer" aria-hidden="true"></i> Сканировать системные принтеры</button>
-                <p id="label-printers" class="label-muted">Откройте список из Print Bridge, чтобы выбрать очередь печати.</p>
+                <p id="label-printers" class="label-muted">Обновите список, чтобы выбрать очередь печати.</p>
+                <div id="label-system-device" hidden>
+                    <label>Очередь печати<select id="label-system-printer"></select></label>
+                    <button class="label-button" id="label-system-print" type="button">Печатать в выбранную очередь</button>
+                </div>
                 <h3>USB-устройства</h3>
                 <p class="label-muted" id="label-usb-devices">Список доступен после разрешения браузера.</p>
             </section>

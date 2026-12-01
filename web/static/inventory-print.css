@@ -57,6 +57,12 @@
 .label-setting h3 { margin: 0 0 7px; font-size: .95rem; font-weight: 700; }
 .label-setting :is(p, form, dl) + :is(button, .label-actions, h3, p, form) { margin-top: 9px; }
 .label-setting .label-toolbar { margin-top: 10px; }
+.label-bridge-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.label-bridge-code p { width: 100%; }
+.label-bridge-code output { padding: 8px 10px; font: .9rem/1.5 monospace; overflow-wrap: anywhere; background: var(--status-bg); border-radius: 8px; }
+.label-bridge-state { margin: 8px 0; font-weight: 600; }
+#label-serial-device, #label-system-device { margin-top: 10px; }
+#label-serial-device p, #label-system-device button { margin-top: 8px; }
 .label-setting-fields, .label-network-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .label-network-fields { grid-template-columns: minmax(0, 1fr) minmax(86px, 110px); margin-bottom: 10px; }
 .label-diagnostics { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin-top: 10px; font-size: .85rem; }

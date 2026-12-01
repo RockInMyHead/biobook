@@ -397,6 +397,47 @@ class AuditRegressions(unittest.TestCase):
         })
         self.assertTrue(bad.headers["location"].startswith(self.prefix + "/dashboard"))
 
+    def test_print_bridge_keeps_jobs_in_the_pairing_session(self):
+        import base64
+
+        owner = self.request("owner")
+        other_login = self.request("owner")
+        outsider = self.request("observer")
+        agent = self.request()
+        bridge = self.prefix + "/api/print-bridge"
+        browser_headers = {"X-Lab-Journal-Print": "1"}
+        with self.m.SessionLocal.begin() as db:
+            db.add(self.m.ConsumableDB(id="relay-label", user_id="owner", name="Кюветы"))
+        self.assertEqual(403, owner.post(bridge + "/pair").status_code)
+        code = owner.post(bridge + "/pair", headers=browser_headers).json()["code"]
+        self.assertEqual("unpaired", other_login.get(bridge + "/status", headers=browser_headers).json()["state"])
+        paired = agent.post(bridge + "/agent/pair", json={"code": code})
+        self.assertEqual(200, paired.status_code)
+        self.assertEqual("no-store", paired.headers["Cache-Control"])
+        self.assertEqual(401, agent.post(bridge + "/agent/pair", json={"code": code}).status_code)
+        token = {"Authorization": "Bearer " + paired.json()["token"]}
+        job = {"mode": "serial", "kind": "consumable", "item_id": "relay-label",
+               "serial_port": "/dev/cu.usbserial-A01", "width": 60, "height": 30}
+        self.assertEqual(409, other_login.post(bridge + "/job", json=job, headers=browser_headers).status_code)
+        outsider_code = outsider.post(bridge + "/pair", headers=browser_headers).json()["code"]
+        self.assertEqual(200, agent.post(bridge + "/agent/pair", json={"code": outsider_code}).status_code)
+        self.assertEqual(404, outsider.post(bridge + "/job", json=job, headers=browser_headers).status_code)
+        queued = owner.post(bridge + "/job", json=job, headers=browser_headers)
+        self.assertEqual(202, queued.status_code)
+        self.assertEqual(401, agent.post(bridge + "/agent/job").status_code)
+        job_id = queued.json()["id"]
+        received = agent.post(bridge + "/agent/job", headers=token).json()["job"]
+        self.assertEqual(job_id, received["id"])
+        label = owner.get(self.prefix + "/api/inventory/consumable/relay-label/label",
+                          params={"format": "tspl", "width": 60, "height": 30})
+        self.assertEqual(label.content, base64.b64decode(received["label"]))
+        self.assertEqual(200, agent.post(bridge + "/agent/result", headers=token,
+                                       json={"id": job_id, "ok": True}).status_code)
+        self.assertEqual(404, other_login.get(bridge + "/job/" + job_id, headers=browser_headers).status_code)
+        self.assertTrue(owner.get(bridge + "/job/" + job_id, headers=browser_headers).json()["result"]["ok"])
+        self.assertEqual(200, owner.delete(bridge + "/pair", headers=browser_headers).status_code)
+        self.assertEqual(401, agent.post(bridge + "/agent/job", headers=token).status_code)
+
     def test_image_access_and_attachment_quota(self):
         owner = self.request("owner")
         member = self.request("member")

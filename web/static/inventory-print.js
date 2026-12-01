@@ -9,12 +9,10 @@
     const preview = byId('label-preview');
     const serialForm = byId('serial-form');
     const rawForm = byId('label-raw');
-    const bridgeOrigin = 'http://127.0.0.1:37941';
-    const protocols = ['tspl', 'zpl', 'escpos'];
     const serial = navigator.serial;
     const usb = navigator.usb;
     const names = { serial: 'Serial', usb: 'USB', raw: 'Wi‑Fi RAW', system: 'системный принтер', 'bridge-serial': 'Serial через Print Bridge' };
-    let serialPort, usbDevice, activeBridge, shareData, pickedMethod = '', templates = [], deviceBusy = false;
+    let serialPort, usbDevice, shareData, pickedMethod = '', templates = [], deviceBusy = false;
 
     function readLocal(key, fallback) {
         try { return JSON.parse(localStorage.getItem('lab-journal-print.' + key)) ?? fallback; }
@@ -169,7 +167,7 @@
     }
 
     async function printSerial(diagnostic, choose = false) {
-        if (!serial?.requestPort) return openBridge('serial', diagnostic ? 'test' : 'print');
+        if (!serial?.requestPort) return sendViaBridge('serial', diagnostic ? 'test' : 'print');
         if (choose || !serialPort) {
             if (!choose) {
                 const known = await serial.getPorts();
@@ -237,80 +235,207 @@
         updateDiagnostics();
     }
 
-    function openBridge(mode, action = 'print', target = {}) {
-        if (activeBridge && !activeBridge.closed) {
-            activeBridge.focus();
-            return;
-        }
-        const popup = window.open(bridgeOrigin + '/', '_blank', 'popup,width=600,height=660');
-        if (!popup) return message('Разрешите всплывающие окна для Lab-Journal и повторите.', true);
-        const id = crypto.randomUUID();
-        const paper = size();
-        activeBridge = popup;
-        let ready = false;
-        message('Открываем окно Print Bridge…');
-        const startup = setTimeout(() => {
-            message('Print Bridge не ответил. Запустите приложение, закройте локальное окно и повторите.', true);
-        }, 6000);
-        const detectClose = setInterval(() => {
-            if (!popup.closed) return;
-            clearTimeout(startup);
-            clearInterval(detectClose);
-            window.removeEventListener('message', receive);
-            if (activeBridge === popup) activeBridge = null;
-            if (!ready) message('Запустите Print Bridge и повторите.', true);
-        }, 350);
+    const bridgeMessages = {
+        offline: 'Запустите Print Bridge и подключите его по коду из настроек.',
+        busy: 'Мост выполняет другое задание. Дождитесь его окончания.',
+        'relay-busy': 'Сервис подключения занят. Повторите чуть позже.',
+        'job-missing': 'Задание недоступно. Проверьте принтер перед повтором.',
+        'job-timeout': 'Мост не подтвердил печать. Проверьте принтер перед повтором.',
+        settings: 'Проверьте параметры принтера. Для RAW требуется локальный IP-адрес.',
+        port: 'Порт отключён. Проверьте кабель и обновите список Serial-портов.',
+        serial: 'Мост не смог записать данные в Serial. Проверьте кабель, протокол и скорость.',
+        queues: 'Не удалось отправить этикетку в очередь печати. Проверьте принтер.',
+        network: 'Сетевой принтер не ответил. Проверьте его IP, порт и подключение к сети.',
+        session: 'Войдите в Lab-Journal и снова откройте настройки печати.',
+    };
+    const bridgeStates = {
+        unpaired: 'Print Bridge не подключён.',
+        waiting: 'Ожидаем ввод кода в Print Bridge.',
+        offline: 'Print Bridge не отвечает. Проверьте, открыто ли его окно.',
+        online: 'Print Bridge подключён.',
+        busy: 'Print Bridge выполняет задание.',
+    };
+    const serialSelect = byId('label-serial-port');
+    const queueSelect = byId('label-system-printer');
+    let bridgeBusy = false;
+    let pairing = false;
+    let pairingTimer;
 
-        async function receive(event) {
-            if (event.origin !== bridgeOrigin || event.source !== popup || popup.closed) return;
-            const payload = event.data;
-            if (payload?.type === 'biolab-bridge-ready') {
-                ready = true;
-                clearTimeout(startup);
-                if (payload.version !== 2 && mode !== 'serial') {
-                    popup.close();
-                    return message('Скачайте новую версию Print Bridge для системной и сетевой печати.', true);
-                }
-                popup.postMessage({ type: 'biolab-bridge-start', id, mode, action, target, paper }, bridgeOrigin);
-                message('Подтвердите действие в окне Print Bridge.');
-                return;
-            }
-            if (!ready || payload?.id !== id) return;
-            if (payload.type === 'biolab-bridge-printers' && Array.isArray(payload.printers)) {
-                const printers = payload.printers.filter(name => typeof name === 'string').slice(0, 100);
-                byId('label-printers').textContent = printers.join(', ') || 'Системные принтеры не найдены.';
-                return;
-            }
-            if (payload.type === 'biolab-bridge-sent') {
-                if (mode === 'raw' && (action === 'print' || action === 'test' || action === 'check')) {
-                    saveLocal('raw', target);
-                    selectMethod('raw');
-                } else if (mode === 'system') {
-                    selectMethod('system');
-                } else if (mode === 'serial') {
-                    selectMethod('bridge-serial');
-                }
-                const statuses = {
-                    system: 'Этикетка отправлена в системную очередь.',
-                    serial: 'Этикетка отправлена в Serial-порт. Проверьте принтер.',
-                    raw: action === 'check' ? 'Сетевой принтер доступен.' : 'Данные отправлены на сетевой принтер.',
-                };
-                message(statuses[mode]);
-                popup.close();
-                return;
-            }
-            if (payload.type !== 'biolab-bridge-request') return;
-            const format = mode === 'raw' ? 'tspl' : mode === 'system' ? 'png' : payload.protocol;
-            if (mode === 'serial' && !protocols.includes(format)) return;
-            if (!['203', '300'].includes(payload.dpi)) return;
-            try {
-                const bytes = await labelBytes(format, { ...paper, dpi: payload.dpi, diagnostic: action === 'test' });
-                popup.postMessage({ type: 'biolab-bridge-label', id, bytes }, bridgeOrigin, [bytes]);
-            } catch {
-                popup.postMessage({ type: 'biolab-bridge-label', id }, bridgeOrigin);
-            }
+    async function bridgeRequest(path, method = 'GET', body) {
+        const response = await fetch(page.dataset.bridgeUrl + path, {
+            method, cache: 'no-store', signal: AbortSignal.timeout?.(10000),
+            headers: { 'Content-Type': 'application/json', 'X-Lab-Journal-Print': '1' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(response.status === 401 ? 'session' : data.detail);
+        return data;
+    }
+
+    function showBridgeState(state) {
+        byId('label-bridge-state').textContent = bridgeStates[state];
+        byId('label-pair-start').hidden = state === 'online' || state === 'busy';
+        byId('label-pair-stop').hidden = state === 'unpaired';
+        if (state !== 'waiting') {
+            byId('label-bridge-code').hidden = true;
+            byId('label-pair-code').textContent = '';
         }
-        window.addEventListener('message', receive);
+    }
+
+    async function refreshBridgeState() {
+        clearTimeout(pairingTimer);
+        const { state } = await bridgeRequest('/status');
+        showBridgeState(state);
+        if (state === 'waiting' && settings.open) {
+            pairingTimer = setTimeout(() => refreshBridgeState().catch(showBridgeError), 1500);
+        }
+        return state;
+    }
+
+    function showBridgeError(error) {
+        message(bridgeMessages[error.message] || 'Не удалось связаться с Print Bridge. Проверьте подключение и повторите.', true);
+    }
+
+    function openPrinterSettings() {
+        if (!settings.open) settings.showModal();
+        updateDiagnostics();
+        return refreshBridgeState();
+    }
+
+    async function onPair(method) {
+        if (pairing) return;
+        pairing = true;
+        clearTimeout(pairingTimer);
+        try {
+            const response = await bridgeRequest('/pair', method);
+            if (method === 'POST') {
+                byId('label-pair-code').textContent = response.code;
+                byId('label-bridge-code').hidden = false;
+            }
+            await refreshBridgeState();
+        } catch (error) {
+            showBridgeError(error);
+        } finally {
+            pairing = false;
+        }
+    }
+
+    byId('label-pair-start').addEventListener('click', () => onPair('POST'));
+    byId('label-pair-stop').addEventListener('click', () => onPair('DELETE'));
+    byId('label-pair-copy').addEventListener('click', async () => {
+        const code = byId('label-pair-code').textContent;
+        if (!code) return;
+        try {
+            await navigator.clipboard.writeText(code);
+            message('Код скопирован.');
+        } catch {
+            window.prompt('Код подключения Print Bridge', code);
+        }
+    });
+    settings.addEventListener('close', () => clearTimeout(pairingTimer));
+
+    function fillOptions(select, items, placeholder, saved) {
+        const previous = select.value || saved;
+        select.replaceChildren(new Option(placeholder, ''));
+        for (const { id, name } of items) {
+            select.add(new Option(name && name !== id ? id + ' · ' + name : id, id));
+        }
+        if (items.some(item => item.id === previous)) select.value = previous;
+    }
+
+    function showPrinters({ ports, printers, queues_unavailable: unavailable }) {
+        fillOptions(serialSelect, ports, 'Выберите порт принтера', readLocal('bridge-port', ''));
+        byId('label-serial-device').hidden = false;
+        byId('label-serial-hint').textContent = ports.length
+            ? 'Выберите порт термопринтера и параметры из его настроек.'
+            : 'Serial-порт принтера не найден. Проверьте питание, кабель с передачей данных и драйвер USB‑Serial. Если принтер есть в системе, выберите системную очередь.';
+        fillOptions(queueSelect, printers.map(name => ({ id: name, name })), 'Выберите очередь', readLocal('bridge-queue', ''));
+        byId('label-system-device').hidden = !printers.length;
+        byId('label-printers').textContent = unavailable
+            ? 'Список очередей недоступен. На macOS и Linux проверьте, запущена ли служба CUPS.'
+            : printers.length ? 'Выберите очередь, настроенную для термопринтера.'
+            : 'Системные принтеры не найдены.';
+    }
+
+    async function bridgeJob(mode, action = 'print', target = {}) {
+        const { id } = await bridgeRequest('/job', 'POST', {
+            mode, action, kind: page.dataset.kind, item_id: page.dataset.itemId, ...size(), ...target,
+        });
+        const deadline = Date.now() + 480000;
+        let elapsed = 0;
+        while (Date.now() < deadline) {
+            const interval = elapsed < 15000 ? 600 : 2500;
+            await new Promise(resolve => setTimeout(resolve, interval));
+            elapsed += interval;
+            const { result } = await bridgeRequest('/job/' + id);
+            if (result) {
+                if (!result.ok) throw new Error(result.error);
+                return result;
+            }
+            if (elapsed === 15000) message('Ожидаем ответ Print Bridge. Проверьте, что принтер включён.');
+        }
+        throw new Error('job-timeout');
+    }
+
+    async function sendViaBridge(mode, action = 'print', target = {}) {
+        if (bridgeBusy) return;
+        bridgeBusy = true;
+        try {
+            const { state } = await bridgeRequest('/status');
+            if (state !== 'online') {
+                if (state === 'busy') throw new Error('busy');
+                if (!settings.open) settings.showModal();
+                showBridgeState(state);
+                byId('label-bridge').scrollIntoView({ block: 'nearest' });
+                throw new Error('offline');
+            }
+            if (mode === 'discover' || (mode === 'serial' && !serialSelect.value)
+                || (mode === 'system' && !queueSelect.value)) {
+                if (!settings.open) settings.showModal();
+                message('Запрашиваем список принтеров у Print Bridge…');
+                showPrinters(await bridgeJob('discover'));
+                if (mode === 'discover') return message('Список принтеров обновлён.');
+                const select = mode === 'serial' ? serialSelect : queueSelect;
+                if (!select.value) {
+                    if (mode === 'serial') byId('label-serial-device').scrollIntoView({ block: 'nearest' });
+                    select.focus();
+                    return message(mode === 'serial' && select.options.length === 1
+                        ? 'Термопринтер не найден среди Serial-портов.'
+                        : 'Выберите принтер в списке.');
+                }
+            }
+            if (mode === 'serial') {
+                const options = Object.fromEntries(new FormData(serialForm));
+                target = { ...options, baud: Number(options.baud), dpi: Number(options.dpi), serial_port: serialSelect.value };
+            } else if (mode === 'system') {
+                target = { queue: queueSelect.value };
+            } else {
+                target = { ...target, port: Number(target.port) };
+            }
+            message(action === 'check' ? 'Проверяем подключение к сетевому принтеру…' : 'Передаём этикетку в Print Bridge…');
+            await bridgeJob(mode, action, target);
+            if (mode === 'raw') {
+                saveLocal('raw', target);
+                selectMethod('raw');
+            } else if (mode === 'system') {
+                saveLocal('bridge-queue', target.queue);
+                selectMethod('system');
+            } else {
+                saveLocal('bridge-port', target.serial_port);
+                saveLocal('serial', Object.fromEntries(new FormData(serialForm)));
+                selectMethod('bridge-serial');
+            }
+            const success = {
+                system: 'Этикетка отправлена в системную очередь.',
+                serial: 'Данные переданы в Serial-порт. Проверьте этикетку на принтере.',
+                raw: action === 'check' ? 'Сетевой принтер доступен.' : 'Данные отправлены на сетевой принтер.',
+            };
+            message(success[mode]);
+        } catch (error) {
+            showBridgeError(error);
+        } finally {
+            bridgeBusy = false;
+        }
     }
 
     async function updateDiagnostics(expand = false) {
@@ -341,31 +466,32 @@
     const lastNetwork = readLocal('raw', {});
     rawForm.elements.host.value = lastNetwork?.host || '';
     rawForm.elements.port.value = lastNetwork?.port || '9100';
-    serialForm.hidden = !serial?.requestPort;
+    byId('serial-connect').hidden = !serial?.requestPort;
     if (!usb?.requestDevice) {
         byId('label-usb-connect').disabled = true;
         byId('label-usb-info').textContent = 'Для прямого USB-подключения откройте Chrome или Edge. В Safari используйте Print Bridge.';
     }
-    byId('label-settings').addEventListener('click', () => { settings.showModal(); updateDiagnostics(); });
+    byId('label-settings').addEventListener('click', () => openPrinterSettings().catch(showBridgeError));
     byId('label-diagnostics').addEventListener('click', () => updateDiagnostics(true));
     byId('serial-connect').addEventListener('click', () => deviceAction(() => printSerial(true, true)));
-    byId('bridge-print').addEventListener('click', () => openBridge('serial'));
-    byId('label-scan').addEventListener('click', () => openBridge('system'));
+    byId('bridge-print').addEventListener('click', () => sendViaBridge('serial'));
+    byId('label-refresh-ports').addEventListener('click', () => sendViaBridge('discover'));
+    byId('label-scan').addEventListener('click', () => sendViaBridge('discover'));
+    byId('label-system-print').addEventListener('click', () => sendViaBridge('system'));
     byId('label-usb-connect').addEventListener('click', () => deviceAction(() => printUsb(true, true)));
     byId('label-usb').addEventListener('click', () => deviceAction(() => printUsb(false, true)));
     rawForm.addEventListener('submit', event => {
         event.preventDefault();
         const target = { host: rawForm.elements.host.value.trim(), port: rawForm.elements.port.value };
-        openBridge('raw', event.submitter?.value || 'check', target);
+        sendViaBridge('raw', event.submitter?.value || 'check', target);
     });
     byId('label-print').addEventListener('click', () => {
-        if (pickedMethod === 'raw') return openBridge('raw', 'print', readLocal('raw', {}));
-        if (pickedMethod === 'bridge-serial') return openBridge('serial');
+        if (pickedMethod === 'raw') return sendViaBridge('raw', 'print', readLocal('raw', {}));
+        if (pickedMethod === 'bridge-serial') return sendViaBridge('serial');
         if (pickedMethod === 'usb') return deviceAction(() => printUsb(false, !usbDevice));
         if (pickedMethod === 'serial') return deviceAction(() => printSerial(false, !serialPort));
-        if (pickedMethod === 'system') return openBridge('system');
-        settings.showModal();
-        updateDiagnostics();
+        if (pickedMethod === 'system') return sendViaBridge('system');
+        openPrinterSettings().catch(showBridgeError);
         message('Выберите способ подключения принтера.');
     });
     const savedMethod = readLocal('method', '');
