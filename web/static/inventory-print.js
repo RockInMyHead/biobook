@@ -8,6 +8,8 @@
     const shareResult = document.getElementById('share-result');
     const serialForm = document.getElementById('serial-form');
     const serialResult = document.getElementById('serial-result');
+    const serialHelp = document.getElementById('serial-help');
+    const copyLink = document.getElementById('copy-print-link');
 
     function result(element, message, error = false) {
         element.textContent = message;
@@ -61,7 +63,8 @@
         result(shareResult, 'Скачайте PNG и откройте его в приложении принтера.');
     }
 
-    if (navigator.serial && window.isSecureContext) {
+    if (typeof navigator.serial?.requestPort === 'function' && window.isSecureContext) {
+        serialHelp.hidden = true;
         serialForm.hidden = false;
         result(serialResult, '');
         serialForm.addEventListener('submit', async event => {
@@ -74,16 +77,20 @@
             let opened = false;
             let writer;
             let sent = false;
+            let stage = 'selection';
             try {
-                result(serialResult, 'Выберите порт принтера в окне браузера.');
+                result(serialResult, 'Выберите Serial-порт термопринтера в окне браузера.');
                 port = await navigator.serial.requestPort();
+                stage = 'download';
                 const response = await labelFile(settings.get('protocol'), settings.get('dpi'));
                 const payload = new Uint8Array(await response.arrayBuffer());
+                stage = 'open';
                 await port.open({
                     baudRate: Number(settings.get('baud')),
                     flowControl: settings.get('flow'),
                 });
                 opened = true;
+                stage = 'write';
                 writer = port.writable.getWriter();
                 result(serialResult, 'Отправляем этикетку в порт…');
                 for (let offset = 0; offset < payload.length; offset += 1024) {
@@ -92,10 +99,16 @@
                 await writer.close();
                 sent = true;
             } catch (error) {
-                if (!port && (error.name === 'NotFoundError' || error.name === 'AbortError')) {
-                    result(serialResult, 'Выбор порта отменён.');
+                if (stage === 'selection' && (error.name === 'NotFoundError' || error.name === 'AbortError')) {
+                    result(serialResult, 'Порт не выбран. Если его нет в списке, проверьте кабель и драйвер USB‑Serial.');
+                } else if (stage === 'selection' && error.name === 'SecurityError') {
+                    result(serialResult, 'Браузер заблокировал доступ к порту. Откройте страницу в отдельной вкладке Chrome и разрешите доступ к порту.', true);
+                } else if (stage === 'open') {
+                    result(serialResult, 'Не удалось открыть порт. Закройте другие программы, использующие его, и проверьте настройки подключения.', true);
+                } else if (stage === 'download') {
+                    result(serialResult, 'Не удалось загрузить этикетку. Обновите страницу и попробуйте снова.', true);
                 } else {
-                    result(serialResult, 'Не удалось отправить этикетку. Проверьте порт, скорость и протокол.', true);
+                    result(serialResult, 'Передача прервалась. Проверьте подключение и этикетку перед повтором.', true);
                 }
             } finally {
                 if (writer) writer.releaseLock();
@@ -109,6 +122,16 @@
                 }
                 if (sent) result(serialResult, 'Данные отправлены в порт. Проверьте этикетку на принтере.');
                 button.disabled = false;
+            }
+        });
+    } else if (typeof navigator.clipboard?.writeText === 'function') {
+        copyLink.hidden = false;
+        copyLink.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(window.location.origin + window.location.pathname);
+                result(serialResult, 'Адрес скопирован. Вставьте его в Chrome.');
+            } catch {
+                result(serialResult, 'Скопируйте адрес из адресной строки и откройте его в Chrome.');
             }
         });
     }

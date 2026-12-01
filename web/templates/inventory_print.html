@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Этикетка {{ item.name }} | Lab-Journal</title>
-    <script src="{{ base_path }}/static/inventory-print.js" defer></script>
+    <script src="{{ base_path }}/static/inventory-print.js?v=serial-first" defer></script>
     <style>
         body { margin: 0; padding: 24px 16px; color: #172538; background: #f5f8fb; font: 15px/1.45 system-ui, sans-serif; }
         main { max-width: 860px; margin: 0 auto; }
@@ -27,6 +27,10 @@
         button:not(:disabled):hover, .action:hover { filter: brightness(.95); }
         button:disabled { cursor: default; color: #526277; background: #e9edf2; border-color: #cad2dc; }
         .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        details summary { margin: 0; cursor: pointer; color: #44556a; }
+        details[open] summary { margin-bottom: 10px; }
+        .serial-help { padding: 12px 14px; background: #edf5fc; border-radius: 8px; }
+        .serial-help strong { display: block; margin-bottom: 4px; }
         .result:not(:empty) { margin: 8px 0 0; }
         .result[data-error="true"] { color: #9b2631; }
         .label { width: 50mm; min-height: 54mm; box-sizing: border-box; padding: 2mm; text-align: center; color: #111; background: #fff; }
@@ -54,9 +58,14 @@
         <div class="layout">
             <div class="controls">
                 <section aria-labelledby="serial-heading">
-                    <h2 id="serial-heading">Serial-порт</h2>
-                    <p>Подключите принтер к компьютеру. Протокол и скорость должны совпадать с настройками принтера.</p>
+                    <h2 id="serial-heading">Печать через Serial-порт</h2>
+                    <div id="serial-help" class="serial-help">
+                        <strong>Откройте эту страницу в Chrome на ноутбуке</strong>
+                        <p>Safari не поддерживает подключение к Serial-порту. В Chrome войдите в BioLab и нажмите «Выбрать Serial-порт и печатать».</p>
+                        <button id="copy-print-link" type="button" hidden>Скопировать адрес страницы</button>
+                    </div>
                     <form id="serial-form" hidden>
+                        <p>Подключите термопринтер к ноутбуку. Укажите протокол и скорость, которые настроены на принтере.</p>
                         <div class="options">
                             <label>Протокол
                                 <select name="protocol" required>
@@ -80,9 +89,9 @@
                                 <select name="flow"><option value="none">Нет</option><option value="hardware">RTS/CTS</option></select>
                             </label>
                         </div>
-                        <button class="primary" type="submit">Выбрать порт и печатать</button>
+                        <button class="primary" type="submit">Выбрать Serial-порт и печатать</button>
                     </form>
-                    <p id="serial-result" class="result" role="status">Для прямой печати нужен браузер с Web Serial.</p>
+                    <p id="serial-result" class="result" role="status"></p>
                 </section>
                 <section aria-labelledby="share-heading">
                     <h2 id="share-heading">С телефона</h2>
@@ -93,12 +102,14 @@
                     </div>
                     <p id="share-result" class="result" role="status"></p>
                 </section>
-                <section aria-labelledby="system-heading">
-                    <h2 id="system-heading">Системная печать</h2>
-                    <div class="actions">
-                        <button id="label-print" type="button" disabled>Распечатать</button>
-                        <a class="action" href="{{ base_path }}/api/inventory/{{ kind }}/{{ item.id }}/qr?download=true">Скачать только QR-код</a>
-                    </div>
+                <section>
+                    <details>
+                        <summary>Другие способы</summary>
+                        <div class="actions">
+                            <button id="label-print" type="button" disabled>Печать через системный диалог</button>
+                            <a class="action" href="{{ base_path }}/api/inventory/{{ kind }}/{{ item.id }}/qr?download=true">Скачать только QR-код</a>
+                        </div>
+                    </details>
                 </section>
             </div>
             <div class="preview">
