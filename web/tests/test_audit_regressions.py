@@ -381,13 +381,16 @@ class AuditRegressions(unittest.TestCase):
             self.assertEqual(404, outsider.get(card).status_code)
             self.assertEqual(404, outsider.get(code).status_code)
             self.assertEqual(404, outsider.get(card + "/print").status_code)
-            self.assertIn("Настройки печати", owner.get(card).text)
+            for path in (card, card + "/print"):
+                panel = owner.get(path).text.split('id="label-page"', 1)[1].split("</section>", 1)[0]
+                self.assertEqual(1, panel.count("<button "))
+                self.assertNotIn("<a ", panel)
+                self.assertIn("Термопринтер по USB", panel)
             label = owner.get(code, params={"download": "true"})
             self.assertTrue(label.content.startswith(b"\x89PNG"))
             self.assertIn("attachment", label.headers["content-disposition"])
             print_page = owner.get(card + "/print").text
             self.assertIn("60 × 30 мм", print_page)
-            self.assertIn("50 × 60 мм", print_page)
         good = guest.post(self.prefix + "/login", follow_redirects=False, data={
             "username": "owner", "password": self.password, "next": card,
         })
