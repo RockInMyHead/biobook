@@ -13,6 +13,10 @@ on:
         description: "Provision the BioLab demo and encrypt the new password to this Base64-encoded RSA public key"
         type: string
         required: false
+      print_bridge_artifacts_run:
+        description: "Reuse the four Print Bridge archives from an earlier deployment run"
+        type: string
+        required: false
 
 concurrency:
   group: deploy-production
@@ -20,7 +24,7 @@ concurrency:
 
 jobs:
   package-print-bridge:
-    if: ${{ !inputs.demo_public_key }}
+    if: ${{ !inputs.demo_public_key && !inputs.print_bridge_artifacts_run }}
     name: Print Bridge · ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -48,17 +52,35 @@ jobs:
   deploy:
     name: Deploy to labjournal.tech
     needs: package-print-bridge
-    if: ${{ !cancelled() && (inputs.demo_public_key || needs.package-print-bridge.result == 'success') }}
+    if: ${{ !cancelled() && (inputs.demo_public_key || inputs.print_bridge_artifacts_run || needs.package-print-bridge.result == 'success') }}
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
+      - name: Validate reused Print Bridge archives
+        if: ${{ inputs.print_bridge_artifacts_run && !inputs.demo_public_key }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN: ${{ inputs.print_bridge_artifacts_run }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_RUN" =~ ^[0-9]+$ ]]
+          source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN" \
+            --jq 'select(.head_branch == "main" and .path == ".github/workflows/deploy.yml") | .head_sha')
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --depth=1 origin "$source_sha"
+          git diff --exit-code "$source_sha" HEAD -- web/print_bridge scripts/package-print-bridge.py
       - uses: actions/download-artifact@v4
         if: ${{ !inputs.demo_public_key }}
         with:
           pattern: print-bridge-*
           path: web/static/downloads/print-bridge
           merge-multiple: true
+          run-id: ${{ inputs.print_bridge_artifacts_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Setup SSH
         env:
@@ -105,14 +127,36 @@ jobs:
           set -euo pipefail
           test -f "$HOME/.ssh/config"
           test -f "$HOME/.ssh/deploy_key"
-          rsync -az --checksum --delete \
+          rsync -az --checksum --delete --timeout=90 \
             --exclude 'data/' \
             --exclude '__pycache__/' \
             --exclude '*.pyc' \
             --exclude '.DS_Store' \
             --exclude '._*' \
+            --exclude '/static/downloads/print-bridge/' \
             -e "ssh -F $HOME/.ssh/config" \
             web/ lj-prod:/tmp/biobook-web-release/
+
+      - name: Upload Print Bridge archives
+        if: ${{ !inputs.demo_public_key }}
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          remote_dir=/tmp/biobook-web-release/static/downloads/print-bridge
+          ssh lj-prod "mkdir -p $remote_dir"
+          pids=()
+          for platform in windows-x64 macos-arm64 macos-x64 linux-x64; do
+            test -s "web/static/downloads/print-bridge/$platform.zip"
+            rsync -a --checksum --partial-dir=.partial --timeout=90 --info=stats1 \
+              -e "ssh -F $HOME/.ssh/config" \
+              "web/static/downloads/print-bridge/$platform.zip" "lj-prod:$remote_dir/" &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          test "$failed" = 0
 
       - name: Install & restart biobook
         if: ${{ !inputs.demo_public_key }}
@@ -171,6 +215,7 @@ jobs:
             --exclude 'data/' \
             --exclude '__pycache__/' \
             --exclude '*.pyc' \
+            --exclude '.partial/' \
             "$SRC/" "$DST/"
 
           sudo chown -R www-data:www-data "$DST"
