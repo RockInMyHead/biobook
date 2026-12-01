@@ -1,151 +1,256 @@
 (() => {
     'use strict';
 
-    const page = document.getElementById('label-page');
-    const code = document.getElementById('label-code');
-    const print = document.getElementById('label-print');
-    const share = document.getElementById('label-share');
-    const shareResult = document.getElementById('share-result');
-    const serialForm = document.getElementById('serial-form');
-    const serialResult = document.getElementById('serial-result');
-    const bridgeHelp = document.getElementById('bridge-help');
-    const bridgeButton = document.getElementById('bridge-print');
+    const byId = id => document.getElementById(id);
+    const page = byId('label-page');
+    const settings = byId('printer-dialog');
+    const templateDialog = byId('template-dialog');
+    const templateSelect = byId('label-template');
+    const preview = byId('label-preview');
+    const serialForm = byId('serial-form');
+    const rawForm = byId('label-raw');
     const bridgeOrigin = 'http://127.0.0.1:37941';
+    const protocols = ['tspl', 'zpl', 'escpos'];
+    const serial = navigator.serial;
+    const usb = navigator.usb;
+    const names = { serial: 'Serial', usb: 'USB', raw: 'Wi‑Fi RAW', system: 'системный принтер', 'bridge-serial': 'Serial через Print Bridge' };
+    let serialPort, usbDevice, activeBridge, shareData, pickedMethod = '', templates = [], deviceBusy = false;
 
-    function result(element, message, error = false) {
-        element.textContent = message;
-        element.dataset.error = String(error);
+    function readLocal(key, fallback) {
+        try { return JSON.parse(localStorage.getItem('lab-journal-print.' + key)) ?? fallback; }
+        catch { return fallback; }
     }
 
-    async function labelFile(format, dpi = '203') {
-        const url = new URL(page.dataset.labelUrl, window.location.href);
-        url.searchParams.set('format', format);
-        url.searchParams.set('dpi', dpi);
-        const response = await fetch(url, { cache: 'no-store' });
-        const expectedType = format === 'png' ? 'image/png' : 'application/octet-stream';
-        if (!response.ok || !response.headers.get('Content-Type')?.startsWith(expectedType)) {
-            throw new Error('label');
+    function saveLocal(key, value) {
+        try { localStorage.setItem('lab-journal-print.' + key, JSON.stringify(value)); }
+        catch { /* Printing still works if browser storage is disabled. */ }
+    }
+
+    function message(text, error = false) {
+        const status = byId(settings.open ? 'label-dialog-status' : 'label-status');
+        status.textContent = text;
+        status.dataset.error = String(error);
+    }
+
+    function size() {
+        const { width, height } = templateSelect.selectedOptions[0].dataset;
+        return { width: Number(width), height: Number(height) };
+    }
+
+    function labelUrl(format, options = {}) {
+        const url = new URL(page.dataset.labelUrl, location.href);
+        url.search = new URLSearchParams({ ...size(), ...options, format });
+        return url.href;
+    }
+
+    async function labelBytes(format, options = {}) {
+        const result = await fetch(labelUrl(format, options), { cache: 'no-store' });
+        const contentType = format === 'png' ? 'image/png' : 'application/octet-stream';
+        if (!result.ok || !result.headers.get('Content-Type')?.startsWith(contentType)) {
+            throw new Error('Не удалось подготовить этикетку. Проверьте подключение и повторите.');
         }
-        return response;
+        return result.arrayBuffer();
     }
 
-    function enablePrint() { print.disabled = !code.naturalWidth; }
-    code.addEventListener('load', enablePrint);
-    enablePrint();
-    print.addEventListener('click', () => window.print());
+    function selectMethod(method) {
+        pickedMethod = method;
+        saveLocal('method', method);
+        byId('label-destination').textContent = names[method]
+            ? 'Принтер: ' + names[method] : 'Выберите принтер в настройках или при печати.';
+    }
 
-    if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
-        // Prepare the file before the click so the native share sheet retains user activation.
-        result(shareResult, 'Подготавливаем этикетку…');
-        labelFile('png').then(async response => {
-            const file = new File([await response.blob()], 'biolab-label.png', { type: 'image/png' });
-            const data = { files: [file] };
-            if (!navigator.canShare(data)) {
-                result(shareResult, 'Этот браузер не передаёт файлы. Скачайте PNG и откройте его в приложении принтера.');
-                return;
+    function addTemplate(template) {
+        if (typeof template?.name !== 'string' || !template.name.trim() || template.name.length > 60
+            || typeof template.id !== 'string' || !/^custom-[a-f0-9-]{36}$/.test(template.id)
+            || !Number.isInteger(template.width) || template.width < 30 || template.width > 100
+            || !Number.isInteger(template.height) || template.height < 20 || template.height > 100) return;
+        if ([...templateSelect.options].some(option => option.value === template.id)) return;
+        const choice = new Option(template.name + ' · ' + template.width + ' × ' + template.height + ' мм', template.id);
+        choice.dataset.width = template.width;
+        choice.dataset.height = template.height;
+        templateSelect.add(choice);
+        templates.push(template);
+    }
+
+    const savedTemplates = readLocal('templates', []);
+    if (Array.isArray(savedTemplates)) savedTemplates.slice(0, 100).forEach(addTemplate);
+    const lastTemplate = readLocal('template', '');
+    if ([...templateSelect.options].some(option => option.value === lastTemplate)) templateSelect.value = lastTemplate;
+
+    const sheet = document.createElement('div');
+    sheet.id = 'label-print-sheet';
+    const printable = new Image();
+    printable.alt = preview.alt;
+    sheet.append(printable);
+    document.body.append(sheet);
+    const pageStyle = document.createElement('style');
+    document.head.append(pageStyle);
+
+    function refreshTemplate() {
+        const { width, height } = size();
+        saveLocal('template', templateSelect.value);
+        const png = labelUrl('png');
+        if (preview.src !== png) preview.src = png;
+        printable.src = png;
+        preview.width = width * 6;
+        preview.height = height * 6;
+        pageStyle.textContent = '@media print { @page { size: ' + width + 'mm ' + height
+            + 'mm; margin: 0; } #label-print-sheet { width: ' + width + 'mm; height: ' + height + 'mm; } }';
+        byId('label-pdf').href = labelUrl('pdf', { download: 'true' });
+        byId('label-png').href = labelUrl('png', { download: 'true' });
+        const share = byId('label-share');
+        shareData = null;
+        share.hidden = true;
+        if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return;
+        const current = templateSelect.value;
+        labelBytes('png').then(bytes => {
+            if (templateSelect.value !== current) return;
+            const candidate = { files: [new File([bytes], 'lab-journal-label.png', { type: 'image/png' })] };
+            if (navigator.canShare(candidate)) {
+                shareData = candidate;
+                share.hidden = false;
             }
-            result(shareResult, '');
-            share.disabled = false;
-            share.addEventListener('click', async () => {
-                share.disabled = true;
-                try {
-                    await navigator.share(data);
-                    result(shareResult, 'Этикетка передана в меню телефона.');
-                } catch (error) {
-                    if (error.name !== 'AbortError') {
-                        result(shareResult, 'Не удалось передать этикетку. Можно скачать PNG.', true);
-                    }
-                } finally {
-                    share.disabled = false;
-                }
-            });
-        }).catch(() => result(shareResult, 'Не удалось подготовить этикетку. Попробуйте обновить страницу.', true));
-    } else {
-        result(shareResult, 'Скачайте PNG и откройте его в приложении принтера.');
+        }).catch(() => { /* The PNG download remains available. */ });
     }
 
-    if (typeof navigator.serial?.requestPort === 'function' && window.isSecureContext) {
-        bridgeHelp.hidden = true;
-        bridgeButton.classList.remove('primary');
-        serialForm.hidden = false;
-        result(serialResult, '');
-        serialForm.addEventListener('submit', async event => {
-            event.preventDefault();
-            const settings = new FormData(serialForm);
-            const button = serialForm.querySelector('[type="submit"]');
-            if (button.disabled) return;
-            button.disabled = true;
-            let port;
-            let opened = false;
-            let writer;
-            let sent = false;
-            let stage = 'selection';
-            try {
-                result(serialResult, 'Выберите Serial-порт термопринтера в окне браузера.');
-                port = await navigator.serial.requestPort();
-                stage = 'download';
-                const response = await labelFile(settings.get('protocol'), settings.get('dpi'));
-                const payload = new Uint8Array(await response.arrayBuffer());
-                stage = 'open';
-                await port.open({
-                    baudRate: Number(settings.get('baud')),
-                    flowControl: settings.get('flow'),
-                });
-                opened = true;
-                stage = 'write';
-                writer = port.writable.getWriter();
-                result(serialResult, 'Отправляем этикетку в порт…');
-                for (let offset = 0; offset < payload.length; offset += 1024) {
-                    await writer.write(payload.subarray(offset, offset + 1024));
-                }
-                await writer.close();
-                sent = true;
-            } catch (error) {
-                if (stage === 'selection' && (error.name === 'NotFoundError' || error.name === 'AbortError')) {
-                    result(serialResult, 'Порт не выбран. Если его нет в списке, проверьте кабель и драйвер USB‑Serial.');
-                } else if (stage === 'selection' && error.name === 'SecurityError') {
-                    result(serialResult, 'Браузер заблокировал доступ к порту. Откройте страницу в отдельной вкладке Chrome и разрешите доступ к порту.', true);
-                } else if (stage === 'open') {
-                    result(serialResult, 'Не удалось открыть порт. Закройте другие программы, использующие его, и проверьте настройки подключения.', true);
-                } else if (stage === 'download') {
-                    result(serialResult, 'Не удалось загрузить этикетку. Обновите страницу и попробуйте снова.', true);
-                } else {
-                    result(serialResult, 'Передача прервалась. Проверьте подключение и этикетку перед повтором.', true);
-                }
-            } finally {
-                if (writer) writer.releaseLock();
-                if (opened) {
-                    try {
-                        await port.close();
-                    } catch {
-                        result(serialResult, 'Не удалось закрыть порт. Проверьте, напечаталась ли этикетка.', true);
-                        sent = false;
-                    }
-                }
-                if (sent) result(serialResult, 'Данные отправлены в порт. Проверьте этикетку на принтере.');
-                button.disabled = false;
+    templateSelect.addEventListener('change', refreshTemplate);
+    byId('label-add-template').addEventListener('click', () => {
+        byId('label-template-status').textContent = '';
+        templateDialog.showModal();
+    });
+    byId('label-template-form').addEventListener('submit', event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const template = {
+            id: 'custom-' + crypto.randomUUID(), name: fields.get('name').trim(),
+            width: Number(fields.get('width')), height: Number(fields.get('height')),
+        };
+        const status = byId('label-template-status');
+        status.dataset.error = 'true';
+        if (!template.name) return void (status.textContent = 'Введите название шаблона.');
+        if (templates.length >= 100) return void (status.textContent = 'Достигнут лимит в 100 шаблонов.');
+        addTemplate(template);
+        saveLocal('templates', templates);
+        templateSelect.value = template.id;
+        refreshTemplate();
+        templateDialog.close();
+    });
+    byId('label-browser').addEventListener('click', async () => {
+        try {
+            if (!printable.complete || !printable.naturalWidth) await printable.decode();
+            window.print();
+        } catch { message('Не удалось загрузить этикетку для печати.', true); }
+    });
+    byId('label-copy').addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(page.dataset.qrTarget);
+            message('Ссылка QR скопирована.');
+        } catch {
+            window.prompt('Ссылка QR', page.dataset.qrTarget);
+        }
+    });
+    byId('label-share').addEventListener('click', async () => {
+        if (!shareData) return;
+        try { await navigator.share(shareData); }
+        catch (error) { if (error.name !== 'AbortError') message('Скачайте PNG и откройте его в приложении принтера.', true); }
+    });
+
+    async function deviceAction(action) {
+        if (deviceBusy) return;
+        deviceBusy = true;
+        try { await action(); }
+        catch (error) {
+            if (error.name === 'AbortError' || error.name === 'NotFoundError') {
+                message('Устройство не выбрано.');
+            } else {
+                message(error.message || 'Не удалось отправить этикетку.', true);
             }
-        });
+        } finally { deviceBusy = false; }
     }
 
-    let activeBridge;
-    bridgeButton.disabled = false;
-    bridgeButton.addEventListener('click', () => {
+    async function printSerial(diagnostic, choose = false) {
+        if (!serial?.requestPort) return openBridge('serial', diagnostic ? 'test' : 'print');
+        if (choose || !serialPort) {
+            if (!choose) {
+                const known = await serial.getPorts();
+                if (known.length === 1) serialPort = known[0];
+            }
+            if (choose || !serialPort) serialPort = await serial.requestPort();
+        }
+        const port = serialPort;
+        const fields = new FormData(serialForm);
+        const options = Object.fromEntries(fields);
+        saveLocal('serial', options);
+        const bytes = new Uint8Array(await labelBytes(options.protocol, { dpi: options.dpi, diagnostic }));
+        await port.open({ baudRate: Number(options.baud), flowControl: options.flow });
+        let writer;
+        try {
+            writer = port.writable.getWriter();
+            for (let offset = 0; offset < bytes.length; offset += 1024) await writer.write(bytes.subarray(offset, offset + 1024));
+            await writer.close();
+        } finally {
+            if (writer) writer.releaseLock();
+            await port.close();
+        }
+        selectMethod('serial');
+        message('Данные отправлены в Serial-порт. Проверьте этикетку на принтере.');
+    }
+
+    async function printUsb(diagnostic, choose = false) {
+        if (!usb?.requestDevice) {
+            if (!settings.open) settings.showModal();
+            message('Прямое USB-подключение доступно в Chrome и Edge. Можно использовать Print Bridge.', true);
+            return;
+        }
+        if (choose || !usbDevice) {
+            if (!choose) {
+                const known = await usb.getDevices();
+                if (known.length === 1) usbDevice = known[0];
+            }
+            if (choose || !usbDevice) usbDevice = await usb.requestDevice({ filters: [] });
+        }
+        const device = usbDevice;
+        const bytes = await labelBytes('tspl', { diagnostic });
+        await device.open();
+        try {
+            if (!device.configuration) await device.selectConfiguration(device.configurations[0].configurationValue);
+            const candidates = device.configuration.interfaces.flatMap(iface => iface.alternates
+                .filter(alt => [7, 255].includes(alt.interfaceClass))
+                .flatMap(alt => alt.endpoints.filter(endpoint => endpoint.direction === 'out' && endpoint.type === 'bulk')
+                    .map(endpoint => ({ iface, alt, endpoint }))));
+            const channel = candidates.find(({ alt }) => alt.interfaceClass === 7) || candidates[0];
+            if (!channel) throw new Error('У принтера нет доступного USB-канала печати. Для USB‑Serial выберите Serial.');
+            const { iface, alt, endpoint } = channel;
+            await device.claimInterface(iface.interfaceNumber);
+            if (iface.alternate.alternateSetting !== alt.alternateSetting) {
+                await device.selectAlternateInterface(iface.interfaceNumber, alt.alternateSetting);
+            }
+            const result = await device.transferOut(endpoint.endpointNumber, bytes);
+            if (result.status !== 'ok' || result.bytesWritten !== bytes.byteLength) {
+                throw new Error('USB-принтер не принял этикетку полностью.');
+            }
+        } finally {
+            await device.close();
+        }
+        selectMethod('usb');
+        message('TSPL отправлен на USB-принтер. Проверьте этикетку.');
+        updateDiagnostics();
+    }
+
+    function openBridge(mode, action = 'print', target = {}) {
         if (activeBridge && !activeBridge.closed) {
             activeBridge.focus();
             return;
         }
-        const popup = window.open(bridgeOrigin + '/', '_blank', 'popup,width=560,height=610');
-        if (!popup) {
-            result(serialResult, 'Разрешите всплывающие окна для BioLab и повторите.', true);
-            return;
-        }
-        activeBridge = popup;
-        result(serialResult, 'Открываем окно Print Bridge…');
+        const popup = window.open(bridgeOrigin + '/', '_blank', 'popup,width=600,height=660');
+        if (!popup) return message('Разрешите всплывающие окна для Lab-Journal и повторите.', true);
         const id = crypto.randomUUID();
+        const paper = size();
+        activeBridge = popup;
         let ready = false;
+        message('Открываем окно Print Bridge…');
         const startup = setTimeout(() => {
-            result(serialResult, 'Print Bridge не ответил. Запустите мост, закройте его окно в браузере и нажмите кнопку ещё раз.', true);
+            message('Print Bridge не ответил. Запустите приложение, закройте локальное окно и повторите.', true);
         }, 6000);
         const detectClose = setInterval(() => {
             if (!popup.closed) return;
@@ -153,35 +258,117 @@
             clearInterval(detectClose);
             window.removeEventListener('message', receive);
             if (activeBridge === popup) activeBridge = null;
-            if (!ready) result(serialResult, 'Запустите Print Bridge и повторите печать.', true);
-        }, 500);
+            if (!ready) message('Запустите Print Bridge и повторите.', true);
+        }, 350);
 
         async function receive(event) {
             if (event.origin !== bridgeOrigin || event.source !== popup || popup.closed) return;
-            const message = event.data;
-            if (message?.type === 'biolab-bridge-ready') {
+            const payload = event.data;
+            if (payload?.type === 'biolab-bridge-ready') {
                 ready = true;
                 clearTimeout(startup);
-                popup.postMessage({ type: 'biolab-bridge-start', id }, bridgeOrigin);
-                result(serialResult, 'Выберите порт и подтвердите печать в окне Print Bridge.');
+                if (payload.version !== 2 && mode !== 'serial') {
+                    popup.close();
+                    return message('Скачайте новую версию Print Bridge для системной и сетевой печати.', true);
+                }
+                popup.postMessage({ type: 'biolab-bridge-start', id, mode, action, target, paper }, bridgeOrigin);
+                message('Подтвердите действие в окне Print Bridge.');
                 return;
             }
-            if (!ready || message?.id !== id) return;
-            if (message.type === 'biolab-bridge-sent') {
-                result(serialResult, 'Print Bridge отправил данные в порт. Проверьте этикетку на принтере.');
+            if (!ready || payload?.id !== id) return;
+            if (payload.type === 'biolab-bridge-printers' && Array.isArray(payload.printers)) {
+                const printers = payload.printers.filter(name => typeof name === 'string').slice(0, 100);
+                byId('label-printers').textContent = printers.join(', ') || 'Системные принтеры не найдены.';
                 return;
             }
-            if (message.type !== 'biolab-bridge-request'
-                || !['tspl', 'zpl', 'escpos'].includes(message.protocol)
-                || !['203', '300'].includes(message.dpi)) return;
+            if (payload.type === 'biolab-bridge-sent') {
+                if (mode === 'raw' && (action === 'print' || action === 'test' || action === 'check')) {
+                    saveLocal('raw', target);
+                    selectMethod('raw');
+                } else if (mode === 'system') {
+                    selectMethod('system');
+                } else if (mode === 'serial') {
+                    selectMethod('bridge-serial');
+                }
+                const statuses = {
+                    system: 'Этикетка отправлена в системную очередь.',
+                    serial: 'Этикетка отправлена в Serial-порт. Проверьте принтер.',
+                    raw: action === 'check' ? 'Сетевой принтер доступен.' : 'Данные отправлены на сетевой принтер.',
+                };
+                message(statuses[mode]);
+                popup.close();
+                return;
+            }
+            if (payload.type !== 'biolab-bridge-request') return;
+            const format = mode === 'raw' ? 'tspl' : mode === 'system' ? 'png' : payload.protocol;
+            if (mode === 'serial' && !protocols.includes(format)) return;
+            if (!['203', '300'].includes(payload.dpi)) return;
             try {
-                const response = await labelFile(message.protocol, message.dpi);
-                const bytes = await response.arrayBuffer();
+                const bytes = await labelBytes(format, { ...paper, dpi: payload.dpi, diagnostic: action === 'test' });
                 popup.postMessage({ type: 'biolab-bridge-label', id, bytes }, bridgeOrigin, [bytes]);
             } catch {
                 popup.postMessage({ type: 'biolab-bridge-label', id }, bridgeOrigin);
             }
         }
         window.addEventListener('message', receive);
+    }
+
+    async function updateDiagnostics(expand = false) {
+        const [ports, devices] = await Promise.allSettled([serial?.getPorts?.(), usb?.getDevices?.()]);
+        const usbNames = (devices.value || []).map(device => device.productName || 'USB-устройство');
+        byId('label-usb-devices').textContent = usbNames.join(', ') || 'Нет USB-устройств, разрешённых в браузере.';
+        const panel = byId('label-diag-result');
+        if (expand) panel.hidden = !panel.hidden;
+        panel.replaceChildren();
+        const diagnostics = {
+            'Web Serial': serial ? 'Доступен. Разрешённых портов: ' + (ports.value?.length || 0) : 'Доступ через Print Bridge',
+            WebUSB: usb ? 'Доступен. Разрешённых устройств: ' + usbNames.length : 'Доступ через системную очередь Print Bridge',
+            'Защищённая страница': window.isSecureContext ? 'Да' : 'Нет',
+        };
+        for (const [label, value] of Object.entries(diagnostics)) {
+            const term = document.createElement('dt');
+            const detail = document.createElement('dd');
+            term.textContent = label;
+            detail.textContent = value;
+            panel.append(term, detail);
+        }
+    }
+
+    const savedSerial = readLocal('serial', {});
+    for (const input of serialForm.querySelectorAll('select')) {
+        if ([...input.options].some(option => option.value === savedSerial?.[input.name])) input.value = savedSerial[input.name];
+    }
+    const lastNetwork = readLocal('raw', {});
+    rawForm.elements.host.value = lastNetwork?.host || '';
+    rawForm.elements.port.value = lastNetwork?.port || '9100';
+    serialForm.hidden = !serial?.requestPort;
+    if (!usb?.requestDevice) {
+        byId('label-usb-connect').disabled = true;
+        byId('label-usb-info').textContent = 'Для прямого USB-подключения откройте Chrome или Edge. В Safari используйте Print Bridge.';
+    }
+    byId('label-settings').addEventListener('click', () => { settings.showModal(); updateDiagnostics(); });
+    byId('label-diagnostics').addEventListener('click', () => updateDiagnostics(true));
+    byId('serial-connect').addEventListener('click', () => deviceAction(() => printSerial(true, true)));
+    byId('bridge-print').addEventListener('click', () => openBridge('serial'));
+    byId('label-scan').addEventListener('click', () => openBridge('system'));
+    byId('label-usb-connect').addEventListener('click', () => deviceAction(() => printUsb(true, true)));
+    byId('label-usb').addEventListener('click', () => deviceAction(() => printUsb(false, true)));
+    rawForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const target = { host: rawForm.elements.host.value.trim(), port: rawForm.elements.port.value };
+        openBridge('raw', event.submitter?.value || 'check', target);
     });
+    byId('label-print').addEventListener('click', () => {
+        if (pickedMethod === 'raw') return openBridge('raw', 'print', readLocal('raw', {}));
+        if (pickedMethod === 'bridge-serial') return openBridge('serial');
+        if (pickedMethod === 'usb') return deviceAction(() => printUsb(false, !usbDevice));
+        if (pickedMethod === 'serial') return deviceAction(() => printSerial(false, !serialPort));
+        if (pickedMethod === 'system') return openBridge('system');
+        settings.showModal();
+        updateDiagnostics();
+        message('Выберите способ подключения принтера.');
+    });
+    const savedMethod = readLocal('method', '');
+    selectMethod(Object.hasOwn(names, savedMethod) ? savedMethod : '');
+    refreshTemplate();
 })();

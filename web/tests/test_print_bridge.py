@@ -4,7 +4,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -37,8 +37,10 @@ class PrintBridgeTests(unittest.TestCase):
             connection.close()
 
     def send(self, body=b"SIZE 50 mm,60 mm\r\nPRINT 1,1\r\n", port="/dev/cu.test", **header_overrides):
-        query = urlencode({"port": port, "baud": 9600, "flow": "hardware"})
-        return self.request("POST", "/print?" + query, body=body, headers={
+        return self.job("/print", {"port": port, "baud": 9600, "flow": "hardware"}, body, **header_overrides)
+
+    def job(self, path, settings, body, **header_overrides):
+        return self.request("POST", path + "?" + urlencode(settings), body=body, headers={
             "Origin": self.bridge.local_origin,
             "X-BioLab-Bridge": self.bridge.token,
             "Content-Type": "application/octet-stream",
@@ -68,6 +70,23 @@ class PrintBridgeTests(unittest.TestCase):
         self.assertEqual(self.send()[0], 503)
         self.open_port.side_effect = None
         self.assertEqual(self.send()[0], 200)
+
+    def test_raw_only_uses_the_selected_local_address(self):
+        with patch("print_bridge.bridge.send_raw") as send_raw:
+            target = {"host": "192.168.10.8", "port": 9100, "action": "check"}
+            self.assertEqual(self.job("/raw", target, b"")[0], 200)
+            send_raw.assert_called_once_with(("192.168.10.8", 9100), "check", b"")
+            for host in ("127.0.0.1", "8.8.8.8", "printer.example.org"):
+                self.assertEqual(self.job("/raw", {**target, "host": host}, b"")[0], 400)
+            self.assertEqual(send_raw.call_count, 1)
+
+    def test_system_queue_gets_the_selected_dimensions(self):
+        label = b"\x89PNG\r\n\x1a\n"
+        with patch("print_bridge.bridge.system_printers", return_value=["Зебра"]), \
+                patch("print_bridge.bridge.print_system") as print_system:
+            self.assertEqual(self.request("GET", "/printers")[0], 200)
+            self.assertEqual(self.job("/system", {"name": "Зебра", "width": 60, "height": 30}, label)[0], 200)
+            print_system.assert_called_once_with("Зебра", label, 60, 30)
 
 
 if __name__ == "__main__":

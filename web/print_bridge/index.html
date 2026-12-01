@@ -5,29 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="biolab-site" content="{{SITE_ORIGIN}}">
     <meta name="biolab-bridge" content="{{TOKEN}}">
-    <title>BioLab Print Bridge</title>
+    <title>Lab-Journal Print Bridge</title>
     <link rel="stylesheet" href="/bridge.css">
     <script src="/bridge.js" defer></script>
 </head>
 <body>
     <main>
-        <h1>Печать через Serial-порт</h1>
-        <p id="instructions">Откройте QR-этикетку в BioLab и нажмите «Печать через Print Bridge».</p>
-        <form hidden>
+        <h1 id="heading">Lab-Journal Print Bridge</h1>
+        <p id="instructions">Откройте настройки печати на карточке в Lab-Journal.</p>
+        <form id="serial" hidden>
             <label>Serial-порт <select name="port" required></select></label>
             <button type="button" id="refresh-ports">Обновить список портов</button>
             <div class="options">
                 <label>Протокол
                     <select name="protocol" required>
-                        <option value="">Выберите протокол</option>
-                        <option value="zpl">ZPL</option>
                         <option value="tspl">TSPL / TSPL2</option>
+                        <option value="zpl">ZPL</option>
                         <option value="escpos">ESC/POS</option>
                     </select>
                 </label>
                 <label>Скорость, бод
                     <select name="baud">
-                        <option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option>
+                        <option>9600</option><option>19200</option><option>38400</option><option>57600</option><option selected>115200</option>
                     </select>
                 </label>
                 <label>Разрешение
@@ -38,6 +37,15 @@
                 </label>
             </div>
             <button class="primary" type="submit" disabled>Отправить этикетку в порт</button>
+        </form>
+        <form id="system" hidden>
+            <label>Системный принтер <select name="name" required></select></label>
+            <button type="button" id="refresh-printers">Обновить список</button>
+            <button class="primary" type="submit" disabled>Отправить в очередь печати</button>
+        </form>
+        <form id="raw" hidden>
+            <p id="raw-target"></p>
+            <button class="primary" type="submit"></button>
         </form>
         <p id="status" role="status"></p>
     </main>

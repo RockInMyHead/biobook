@@ -5619,6 +5619,10 @@ def _inventory_object(db: Session, request: Request, kind: str, item_id: str):
     raise HTTPException(404, "Объект не найден.")
 
 
+def _inventory_target(kind: str, item_id: str) -> str:
+    return f"{SITE_ORIGIN}{BASE_PATH}/inventory/{kind}/{quote(item_id, safe='')}"
+
+
 @app.get("/inventory/{kind}/{item_id}", response_class=HTMLResponse)
 async def inventory_card(request: Request, kind: str, item_id: str, db: Session = Depends(get_db)):
     item = _inventory_object(db, request, kind, item_id)
@@ -5637,7 +5641,7 @@ async def inventory_card(request: Request, kind: str, item_id: str, db: Session 
         back_path = "/reagents?tab=consumables" if kind == "consumable" else "/reagents"
     return templates.TemplateResponse(request, "inventory_card.html", {
         "user": _active_username(request), "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
-        "fields": fields, "back_path": back_path,
+        "fields": fields, "back_path": back_path, "qr_target": _inventory_target(kind, item.id),
         "active_page": "equipment" if kind == "equipment" else "reagents",
     }, headers={"Cache-Control": "private, no-store"})
 
@@ -5647,7 +5651,7 @@ def inventory_qr(request: Request, kind: str, item_id: str, download: bool = Fal
     import qrcode
 
     item = _inventory_object(db, request, kind, item_id)
-    target = f"{SITE_ORIGIN}{BASE_PATH}/inventory/{kind}/{quote(item.id, safe='')}"
+    target = _inventory_target(kind, item.id)
     image = io.BytesIO()
     qrcode.make(target, box_size=12, border=4).save(image, format="PNG")
     headers = {"Cache-Control": "private, no-store"}
@@ -5661,7 +5665,9 @@ def inventory_qr(request: Request, kind: str, item_id: str, download: bool = Fal
 async def inventory_print(request: Request, kind: str, item_id: str, db: Session = Depends(get_db)):
     item = _inventory_object(db, request, kind, item_id)
     return templates.TemplateResponse(request, "inventory_print.html", {
-        "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
+        "user": _active_username(request), "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
+        "qr_target": _inventory_target(kind, item.id),
+        "active_page": "equipment" if kind == "equipment" else "reagents",
     }, headers={"Cache-Control": "private, no-store"})
 
 
@@ -5670,8 +5676,8 @@ def download_print_bridge():
     directory = Path(__file__).with_name("print_bridge")
     download = io.BytesIO()
     with ZipFile(download, "w", ZIP_DEFLATED) as archive:
-        for filename in ("bridge.py", "bridge.js", "bridge.css", "index.html", "requirements.txt",
-                         "start-macos.sh", "start-windows.cmd", "README.txt"):
+        for filename in ("bridge.py", "destinations.py", "print-windows.ps1", "bridge.js", "bridge.css",
+                         "index.html", "requirements.txt", "start-macos.sh", "start-windows.cmd", "README.txt"):
             content = (directory / filename).read_bytes()
             if filename == "start-macos.sh":
                 content = content.replace(b"\r\n", b"\n")
@@ -5688,22 +5694,27 @@ def download_print_bridge():
 @app.get("/api/inventory/{kind}/{item_id}/label")
 def inventory_label_file(
     request: Request, kind: str, item_id: str,
-    format: Literal["png", "zpl", "tspl", "escpos"] = "png",
+    format: Literal["png", "pdf", "zpl", "tspl", "escpos"] = "png",
     dpi: Literal["203", "300"] = "203",
+    width: int = Query(50, ge=30, le=100),
+    height: int = Query(60, ge=20, le=100),
+    diagnostic: bool = False,
     download: bool = False,
     db: Session = Depends(get_db),
 ):
     from services.inventory_labels import inventory_label
 
     item = _inventory_object(db, request, kind, item_id)
-    target = f"{SITE_ORIGIN}{BASE_PATH}/inventory/{kind}/{quote(item.id, safe='')}"
+    target = _inventory_target(kind, item.id)
     try:
-        label = inventory_label(target, item.name or INVENTORY_KINDS[kind],
-                                f"{INVENTORY_KINDS[kind]} · {item.id}", format, int(dpi))
+        name = "Проверка печати" if diagnostic else item.name or INVENTORY_KINDS[kind]
+        caption = "Lab-Journal" if diagnostic else f"{INVENTORY_KINDS[kind]} · {item.id}"
+        label = inventory_label(SITE_ORIGIN if diagnostic else target, name, caption,
+                                format, int(dpi), width, height)
     except (OSError, ValueError, RuntimeError):
         logging.getLogger(__name__).exception("Не удалось подготовить QR-этикетку")
         raise HTTPException(500, "Не удалось подготовить QR-этикетку.")
-    media_type = "image/png" if format == "png" else "application/octet-stream"
+    media_type = {"png": "image/png", "pdf": "application/pdf"}.get(format, "application/octet-stream")
     headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
     if download:
         safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", item.id)

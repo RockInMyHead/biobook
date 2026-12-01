@@ -1,0 +1,123 @@
+<section class="label-panel liquid-glass" id="label-page"
+         data-label-url="{{ base_path }}/api/inventory/{{ kind }}/{{ item.id }}/label"
+         data-qr-target="{{ qr_target }}" aria-labelledby="label-heading">
+    <h2 class="label-heading" id="label-heading"><i data-lucide="qr-code" aria-hidden="true"></i> QR-код</h2>
+    <div class="label-toolbar">
+        <button type="button" class="label-button" id="label-browser"><i data-lucide="printer" aria-hidden="true"></i> Печать через браузер</button>
+        <a class="label-button" id="label-pdf" href="{{ base_path }}/api/inventory/{{ kind }}/{{ item.id }}/label?format=pdf&amp;width=60&amp;height=30&amp;download=true"><i data-lucide="file-text" aria-hidden="true"></i> Скачать PDF</a>
+        <a class="label-button" id="label-png" href="{{ base_path }}/api/inventory/{{ kind }}/{{ item.id }}/label?width=60&amp;height=30&amp;download=true"><i data-lucide="download" aria-hidden="true"></i> Скачать PNG</a>
+        <button type="button" class="label-button" id="label-usb"><i data-lucide="usb" aria-hidden="true"></i> Термопринтер по USB</button>
+        <button type="button" class="label-button" id="label-settings"><i data-lucide="sliders-horizontal" aria-hidden="true"></i> Настройки печати</button>
+        <button type="button" class="label-button" id="label-share" hidden><i data-lucide="share-2" aria-hidden="true"></i> Поделиться</button>
+    </div>
+    <div class="label-link-row">
+        <button type="button" class="label-link" id="label-copy"><i data-lucide="copy" aria-hidden="true"></i> Копировать ссылку QR</button>
+        <a class="label-link" href="{{ base_path }}/api/inventory/{{ kind }}/{{ item.id }}/qr?download=true">Скачать только QR</a>
+    </div>
+    <div class="label-workspace">
+        <div class="label-preview">
+            <img id="label-preview" src="{{ base_path }}/api/inventory/{{ kind }}/{{ item.id }}/label?width=60&amp;height=30"
+                 width="360" height="180" alt="Предпросмотр этикетки для {{ item.name }}">
+        </div>
+        <div class="label-template">
+            <label for="label-template">Шаблон этикетки</label>
+            <select id="label-template">
+                <option value="60x30" data-width="60" data-height="30">Стандартная · 60 × 30 мм</option>
+                <option value="50x60" data-width="50" data-height="60">Вертикальная · 50 × 60 мм</option>
+            </select>
+            <button type="button" class="label-button" id="label-add-template"><i data-lucide="plus" aria-hidden="true"></i> Добавить шаблон</button>
+            <button type="button" class="label-button label-primary" id="label-print"><i data-lucide="printer" aria-hidden="true"></i> Печать</button>
+            <p class="label-muted" id="label-destination"></p>
+        </div>
+    </div>
+    <p class="label-status" id="label-status" role="status"></p>
+    <dialog class="label-dialog" id="printer-dialog" aria-labelledby="printer-title">
+        <div class="label-dialog-head">
+            <h2 class="label-heading" id="printer-title"><i data-lucide="printer" aria-hidden="true"></i> Подключить принтер</h2>
+            <form method="dialog"><button class="label-icon-button" aria-label="Закрыть настройки"><i data-lucide="x" aria-hidden="true"></i></button></form>
+        </div>
+        <div class="label-dialog-body">
+            <section class="label-setting">
+                <h3>Lab-Journal Print Bridge</h3>
+                <p>Локальное приложение для системных, сетевых и Serial-принтеров. Запустите его на компьютере с принтером.</p>
+                <div class="label-toolbar">
+                    <a class="label-button" href="{{ base_path }}/static/downloads/print-bridge/windows-x64.zip"><i data-lucide="download" aria-hidden="true"></i> Скачать Windows</a>
+                    <a class="label-button" href="{{ base_path }}/static/downloads/print-bridge/macos-arm64.zip"><i data-lucide="download" aria-hidden="true"></i> macOS Apple</a>
+                    <a class="label-button" href="{{ base_path }}/static/downloads/print-bridge/macos-x64.zip"><i data-lucide="download" aria-hidden="true"></i> macOS Intel</a>
+                    <a class="label-button" href="{{ base_path }}/static/downloads/print-bridge/linux-x64.zip"><i data-lucide="download" aria-hidden="true"></i> Linux x64</a>
+                </div>
+                <a class="label-link" href="{{ base_path }}/downloads/biolab-print-bridge.zip">Архив с запуском через Python</a>
+            </section>
+            <section class="label-setting label-setting-network">
+                <h3>Wi‑Fi RAW 9100</h3>
+                <p>Укажите локальный IP-адрес сетевого принтера с поддержкой TSPL.</p>
+                <form id="label-raw">
+                    <div class="label-network-fields">
+                        <label>IP-адрес<input name="host" type="text" inputmode="decimal" placeholder="192.168.1.50" maxlength="15" required></label>
+                        <label>Порт<input name="port" type="number" min="1" max="65535" value="9100" required></label>
+                    </div>
+                    <div class="label-actions">
+                        <button class="label-button" name="action" value="check">Проверить RAW</button>
+                        <button class="label-button" name="action" value="text">Тест текста</button>
+                        <button class="label-button" name="action" value="test">Тест этикетки</button>
+                        <button class="label-button" name="action" value="print">Печатать по Wi‑Fi</button>
+                    </div>
+                </form>
+            </section>
+            <section class="label-setting">
+                <h3>Прямое USB-подключение</h3>
+                <p id="label-usb-info">Выберите USB-принтер в браузере для печати тестовой этикетки TSPL.</p>
+                <button type="button" class="label-button" id="label-usb-connect"><i data-lucide="usb" aria-hidden="true"></i> Подключить USB напрямую</button>
+            </section>
+            <section class="label-setting">
+                <h3>Serial (COM-порт)</h3>
+                <p>Для термопринтеров, которые определяются в системе как Serial или USB‑Serial.</p>
+                <form id="serial-form" hidden>
+                    <div class="label-setting-fields">
+                        <label>Протокол
+                            <select name="protocol"><option value="tspl">TSPL / TSPL2</option><option value="zpl">ZPL</option><option value="escpos">ESC/POS</option></select>
+                        </label>
+                        <label>Скорость, бод
+                            <select name="baud">{% for value in (9600, 19200, 38400, 57600, 115200) %}<option{% if value == 115200 %} selected{% endif %}>{{ value }}</option>{% endfor %}</select>
+                        </label>
+                        <label>Разрешение
+                            <select name="dpi"><option value="203">203 dpi</option><option value="300">300 dpi</option></select>
+                        </label>
+                        <label>Управление потоком
+                            <select name="flow"><option value="none">Нет</option><option value="hardware">RTS/CTS</option></select>
+                        </label>
+                    </div>
+                </form>
+                <div class="label-actions">
+                    <button type="button" class="label-button" id="serial-connect"><i data-lucide="cable" aria-hidden="true"></i> Подключить через Serial</button>
+                    <button type="button" class="label-button" id="bridge-print">Печать через Print Bridge</button>
+                    <button type="button" class="label-button" id="label-diagnostics">Расширенная диагностика</button>
+                </div>
+                <dl class="label-diagnostics" id="label-diag-result" hidden></dl>
+            </section>
+            <section class="label-setting">
+                <h3>Системные принтеры</h3>
+                <button type="button" class="label-button" id="label-scan"><i data-lucide="printer" aria-hidden="true"></i> Сканировать системные принтеры</button>
+                <p id="label-printers" class="label-muted">Откройте список из Print Bridge, чтобы выбрать очередь печати.</p>
+                <h3>USB-устройства</h3>
+                <p class="label-muted" id="label-usb-devices">Список доступен после разрешения браузера.</p>
+            </section>
+        </div>
+        <p class="label-status" id="label-dialog-status" role="status"></p>
+    </dialog>
+    <dialog class="label-dialog label-dialog-small" id="template-dialog" aria-labelledby="template-title">
+        <div class="label-dialog-head">
+            <h2 class="label-heading" id="template-title">Добавить шаблон</h2>
+            <form method="dialog"><button class="label-icon-button" aria-label="Закрыть шаблон"><i data-lucide="x" aria-hidden="true"></i></button></form>
+        </div>
+        <form class="label-dialog-body" id="label-template-form">
+            <label>Название<input name="name" maxlength="60" required></label>
+            <div class="label-setting-fields">
+                <label>Ширина, мм<input name="width" type="number" min="30" max="100" value="60" required></label>
+                <label>Высота, мм<input name="height" type="number" min="20" max="100" value="30" required></label>
+            </div>
+            <button class="label-button label-primary">Сохранить шаблон</button>
+            <p class="label-status" id="label-template-status" role="status"></p>
+        </form>
+    </dialog>
+</section>

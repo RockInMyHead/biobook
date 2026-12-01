@@ -1,19 +1,25 @@
-"""Loopback-only bridge between the BioLab label page and a serial printer."""
+"""Loopback-only bridge for Lab-Journal labels."""
 
 import argparse
 import hmac
 import json
 import secrets
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+if __package__:
+    from .destinations import print_system, raw_address, send_raw, system_printers
+else:
+    from destinations import print_system, raw_address, send_raw, system_printers
+
 
 LOCAL_HOST = "127.0.0.1"
 LOCAL_PORT = 37941
-MAX_LABEL_BYTES = 128 * 1024
+MAX_LABEL_BYTES = 384 * 1024
 BAUD_RATES = {9600, 19200, 38400, 57600, 115200}
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -69,6 +75,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
             except OSError:
                 return self.reply_json(503, {"error": "ports"})
             return self.reply_json(200, ports)
+        if path == "/printers":
+            try:
+                return self.reply_json(200, system_printers())
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return self.reply_json(503, {"error": "queues"})
         if path not in FILES:
             return self.reply_json(404, {"error": "not-found"})
         filename, content_type = FILES[path]
@@ -84,20 +95,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 or not token.isascii() or not hmac.compare_digest(token, self.server.token)):
             return self.reply_json(403, {"error": "forbidden"})
         request = urlsplit(self.path)
-        if request.path != "/print":
+        if request.path not in {"/print", "/raw", "/system"}:
             return self.reply_json(404, {"error": "not-found"})
         if self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
             return self.reply_json(415, {"error": "format"})
         try:
-            length = int(self.headers["Content-Length"])
+            length = int(self.headers.get("Content-Length", "0"))
             settings = parse_qs(request.query, strict_parsing=True, max_num_fields=3)
-            (port,) = settings["port"]
-            (baud,) = settings["baud"]
-            (flow,) = settings["flow"]
-            baud = int(baud)
-        except (KeyError, ValueError, TypeError):
+        except ValueError:
             return self.reply_json(400, {"error": "settings"})
-        if not 0 < length <= MAX_LABEL_BYTES or baud not in BAUD_RATES or flow not in {"none", "hardware"}:
+        if not 0 <= length <= MAX_LABEL_BYTES:
             return self.reply_json(400, {"error": "settings"})
         try:
             label = self.rfile.read(length)
@@ -108,26 +115,65 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if not self.server.print_lock.acquire(blocking=False):
             return self.reply_json(409, {"error": "busy"})
         try:
-            if not any(port == available.device for available in self.server.list_ports()):
-                return self.reply_json(404, {"error": "port"})
-            transfer_timeout = 10 + length * 10 / baud  # 8N1 uses ten bits per byte.
-            with self.server.open_serial(port, baudrate=baud, write_timeout=transfer_timeout,
-                                         rtscts=flow == "hardware") as device:
-                if device.write(label) != length:
-                    return self.reply_json(503, {"error": "serial"})
-                deadline = time.monotonic() + transfer_timeout
-                while device.out_waiting:
-                    if time.monotonic() >= deadline:
-                        return self.reply_json(503, {"error": "serial"})
-                    time.sleep(0.02)
-        except OSError:
-            return self.reply_json(503, {"error": "serial"})
+            if request.path == "/print":
+                self.print_serial(settings, label)
+            elif request.path == "/raw":
+                self.print_raw(settings, label)
+            else:
+                self.print_queue(settings, label)
+        except (KeyError, ValueError):
+            return self.reply_json(400, {"error": "settings"})
+        except LookupError:
+            return self.reply_json(404, {"error": "port"})
+        except (OSError, subprocess.SubprocessError):
+            error = {"/print": "serial", "/raw": "network", "/system": "queues"}[request.path]
+            return self.reply_json(503, {"error": error})
         finally:
             self.server.print_lock.release()
         self.reply_json(200, {"ok": True})
 
+    def print_serial(self, settings, label):
+        (port,) = settings["port"]
+        (baud,) = settings["baud"]
+        (flow,) = settings["flow"]
+        baud = int(baud)
+        if not label or baud not in BAUD_RATES or flow not in {"none", "hardware"}:
+            raise ValueError("settings")
+        if not any(port == available.device for available in self.server.list_ports()):
+            raise LookupError("port")
+        transfer_timeout = 10 + len(label) * 10 / baud  # 8N1 uses ten bits per byte.
+        with self.server.open_serial(port, baudrate=baud, write_timeout=transfer_timeout,
+                                     rtscts=flow == "hardware") as device:
+            if device.write(label) != len(label):
+                raise OSError("incomplete serial write")
+            deadline = time.monotonic() + transfer_timeout
+            while device.out_waiting:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("serial output did not drain")
+                time.sleep(0.02)
+
+    def print_raw(self, settings, label):
+        (host,) = settings["host"]
+        (port,) = settings["port"]
+        (action,) = settings["action"]
+        if action not in {"print", "test", "check", "text"}:
+            raise ValueError("action")
+        send_raw(raw_address(host, int(port)), action, label)
+
+    def print_queue(self, settings, label):
+        (name,) = settings["name"]
+        (width,) = settings["width"]
+        (height,) = settings["height"]
+        width, height = int(width), int(height)
+        if not (30 <= width <= 100 and 20 <= height <= 100):
+            raise ValueError("paper")
+        print_system(name, label, width, height)
+
 
 def main():
+    from serial import Serial
+    from serial.tools.list_ports import comports
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site-origin", default="https://labjournal.tech")
     args = parser.parse_args()
@@ -137,9 +183,6 @@ def main():
             or not all(char.isascii() and (char.isalnum() or char in ".:-") for char in origin.netloc)
             or (origin.scheme == "http" and origin.hostname not in {"127.0.0.1", "localhost"})):
         parser.error("Use an HTTPS site origin, or an HTTP loopback origin for development.")
-
-    from serial import Serial
-    from serial.tools.list_ports import comports
 
     try:
         with BridgeServer((LOCAL_HOST, LOCAL_PORT), args.site_origin, Serial, comports) as bridge:

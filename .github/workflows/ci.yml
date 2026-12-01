@@ -38,6 +38,9 @@ jobs:
       - name: Byte-compile
         run: python -m compileall -q -f .
 
+      - name: Test Print Bridge
+        run: python -m unittest discover -s tests -p test_print_bridge.py
+
       - name: Import app
         env:
           BASE_PATH: ""

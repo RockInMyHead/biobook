@@ -351,6 +351,15 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(image.height, esc_height)
         self.assertEqual(esc_width * esc_height, len(escpos[10:-1]))
         self.assertEqual(0, escpos[10])
+        custom = {"width": 60, "height": 30}
+        pdf = owner.get(url, params={**custom, "format": "pdf", "download": "true"})
+        self.assertEqual(200, pdf.status_code)
+        self.assertEqual("application/pdf", pdf.headers["content-type"])
+        self.assertTrue(pdf.content.startswith(b"%PDF-"))
+        box = re.search(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)", pdf.content)
+        self.assertEqual([60, 30], [round(float(value) * 25.4 / 72) for value in box.groups()])
+        custom_tspl = owner.get(url, params={**custom, "format": "tspl"})
+        self.assertTrue(custom_tspl.content.startswith(b"SIZE 60 mm,30 mm\r\n"))
 
     def test_inventory_qr_routes_follow_existing_object_permissions(self):
         owner = self.request("owner")
@@ -372,11 +381,13 @@ class AuditRegressions(unittest.TestCase):
             self.assertEqual(404, outsider.get(card).status_code)
             self.assertEqual(404, outsider.get(code).status_code)
             self.assertEqual(404, outsider.get(card + "/print").status_code)
-            self.assertIn("Печать этикетки", owner.get(card).text)
+            self.assertIn("Настройки печати", owner.get(card).text)
             label = owner.get(code, params={"download": "true"})
             self.assertTrue(label.content.startswith(b"\x89PNG"))
             self.assertIn("attachment", label.headers["content-disposition"])
-            self.assertIn("50mm 60mm", owner.get(card + "/print").text)
+            print_page = owner.get(card + "/print").text
+            self.assertIn("60 × 30 мм", print_page)
+            self.assertIn("50 × 60 мм", print_page)
         good = guest.post(self.prefix + "/login", follow_redirects=False, data={
             "username": "owner", "password": self.password, "next": card,
         })
