@@ -3066,6 +3066,21 @@ GUIDE_ARTICLES: dict[str, dict] = {
     },
 }
 
+
+def _merge_wordstat_guide_manifest() -> None:
+    path = os.path.join(GUIDE_CONTENT_DIR, "wordstat_guides_manifest.json")
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        extra = json.load(f)
+    for slug, meta in extra.items():
+        if slug in GUIDE_ARTICLES:
+            continue
+        GUIDE_ARTICLES[slug] = dict(meta)
+
+
+_merge_wordstat_guide_manifest()
+
 MARKETING_PAGES: dict[str, dict] = {
     "sravnenie-elektronnyh-laboratornyh-zhurnalov": {
         "slug": "sravnenie-elektronnyh-laboratornyh-zhurnalov",

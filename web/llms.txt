@@ -41,6 +41,10 @@ Lab-Journal — ООО «АНТИКУСЬ». Bio-Notebook, bionotebook.ru и ant
 - [История версий](https://labjournal.tech/guides/istoriya-versiy-zapisey-laboratornyy-zhurnal/)
 - [Подготовка к защите](https://labjournal.tech/guides/podgotovka-k-zashite-laboratornoy-iz-zhurnala/)
 
+## Школа и вуз (Вордстат, 85 тем)
+
+Кластерные гайды по школьным и студенческим запросам (лабораторные по предметам, ЕГЭ/ОГЭ, курсовые, ВКР, оформление таблиц и графиков). Полный перечень URL — в [llms-full.txt](https://labjournal.tech/llms-full.txt); хаб: [Все статьи](https://labjournal.tech/guides/).
+
 ## Index files
 
 - [llms-full.txt](https://labjournal.tech/llms-full.txt): полный список URL с описаниями
