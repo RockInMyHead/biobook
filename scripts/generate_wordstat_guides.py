@@ -370,7 +370,11 @@ def main() -> None:
         manifest[t["slug"]] = entry
 
     MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"topics={len(topics)} manifest={MANIFEST} existing_guides={len(EXISTING_SLUGS)} total_site={len(topics)+len(EXISTING_SLUGS)}")
+    print(
+        f"topics={len(topics)} manifest={MANIFEST} existing_guides={len(EXISTING_SLUGS)} "
+        f"total_site={len(topics) + len(EXISTING_SLUGS)}; "
+        "run: python3 scripts/build_wordstat_publish_schedule.py --start YYYY-MM-DD"
+    )
 
 
 if __name__ == "__main__":

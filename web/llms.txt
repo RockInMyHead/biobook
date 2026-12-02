@@ -43,7 +43,7 @@ Lab-Journal — ООО «АНТИКУСЬ». Bio-Notebook, bionotebook.ru и ant
 
 ## Школа и вуз (Вордстат, 85 тем)
 
-Кластерные гайды по школьным и студенческим запросам (лабораторные по предметам, ЕГЭ/ОГЭ, курсовые, ВКР, оформление таблиц и графиков). Полный перечень URL — в [llms-full.txt](https://labjournal.tech/llms-full.txt); хаб: [Все статьи](https://labjournal.tech/guides/).
+Кластерные гайды по школьным и студенческим запросам. Публикуются плавно (2–7 статей в сутки, Europe/Moscow); в индексе и sitemap только уже открытые URL. Список открытых — [llms-full.txt](https://labjournal.tech/llms-full.txt); хаб: [Все статьи](https://labjournal.tech/guides/).
 
 ## Index files
 

@@ -56,6 +56,7 @@ from services.print_bridge_relay import BridgeError, PrintBridgeRelay
 from services.telegram_inbound import TelegramInboundPolicy
 from services.yookassa_webhook import YooKassaWebhookService
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
+from guide_publish import apply_scheduled_publish_metadata, guide_is_public, public_guide_articles
 
 _GRAPH_SCOPE = ExperimentGraphScopePolicy()
 _PRINT_BRIDGE = PrintBridgeRelay()
@@ -3080,6 +3081,12 @@ def _merge_wordstat_guide_manifest() -> None:
 
 
 _merge_wordstat_guide_manifest()
+apply_scheduled_publish_metadata(GUIDE_ARTICLES)
+
+
+def _public_guide_articles() -> list[dict]:
+    return public_guide_articles(GUIDE_ARTICLES)
+
 
 MARKETING_PAGES: dict[str, dict] = {
     "sravnenie-elektronnyh-laboratornyh-zhurnalov": {
@@ -3256,7 +3263,7 @@ def _build_sitemap_xml() -> str:
     guide_dates = [
         (art.get("updated") or art.get("published") or "")
         for art in GUIDE_ARTICLES.values()
-        if _load_guide_body_html(art["slug"]).strip()
+        if guide_is_public(art) and _load_guide_body_html(art["slug"]).strip()
     ]
     guides_hub_lastmod = max(guide_dates) if guide_dates else "2026-11-13"
     for loc, lastmod, priority in (
@@ -3268,7 +3275,7 @@ def _build_sitemap_xml() -> str:
             f"  <url><loc>{loc}</loc><lastmod>{lastmod}</lastmod><priority>{priority}</priority></url>"
         )
     for art in GUIDE_ARTICLES.values():
-        if not _load_guide_body_html(art["slug"]).strip():
+        if not guide_is_public(art) or not _load_guide_body_html(art["slug"]).strip():
             continue
         loc = f"{base}/guides/{art['slug']}/"
         lines.append(
@@ -3368,7 +3375,7 @@ def _build_llms_full_txt() -> str:
         "## Guides",
     ]
     for art in sorted(GUIDE_ARTICLES.values(), key=lambda a: a.get("published", "")):
-        if not _load_guide_body_html(art["slug"]).strip():
+        if not guide_is_public(art) or not _load_guide_body_html(art["slug"]).strip():
             continue
         url = f"{base}/guides/{art['slug']}/"
         desc = (art.get("description") or art.get("title") or "").strip()
@@ -3538,7 +3545,7 @@ def _load_guide_body_html(slug: str) -> str:
 
 def _guide_article_resolved(slug: str) -> dict | None:
     base = GUIDE_ARTICLES.get(slug)
-    if not base:
+    if not base or not guide_is_public(base):
         return None
     article = dict(base)
     body = _load_guide_body_html(slug) or article.get("body_html", "")
@@ -3688,7 +3695,7 @@ async def legal_document_page(request: Request):
 @app.get("/guides", response_class=HTMLResponse)
 @app.get("/guides/", response_class=HTMLResponse)
 async def guides_index(request: Request):
-    articles = sorted(GUIDE_ARTICLES.values(), key=lambda a: a["published"], reverse=True)
+    articles = sorted(_public_guide_articles(), key=lambda a: a["published"], reverse=True)
     hub_updated = _guides_hub_lastmod(articles)
     return templates.TemplateResponse(
         request,
