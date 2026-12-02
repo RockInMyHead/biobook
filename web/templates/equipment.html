@@ -370,8 +370,10 @@
             {% endif %}
 
             <div class="equip-actions flex gap-2 mt-auto">
-                <a href="{{ base_path }}/inventory/equipment/{{ equip.id }}" class="text-xs px-3 py-2.5 rounded-full border"
-                   style="border-color: var(--glass-border); color: var(--text-accent);" aria-label="QR-код для {{ equip.name }}">QR-код</a>
+                <a href="{{ base_path }}/inventory/equipment/{{ equip.id }}" class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs px-3 py-2.5 rounded-full border"
+                   style="border-color: var(--glass-border); color: var(--text-accent);" aria-label="QR-код для {{ equip.name }}">
+                    <i data-lucide="qr-code" class="w-4 h-4 shrink-0" aria-hidden="true"></i> QR-код
+                </a>
                 <button onclick="openBookModal('{{ equip.id }}', '{{ equip.name }}')" class="flex-1 text-xs font-bold py-2.5 px-4 rounded-full transition-colors" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;" onmouseover="this.style.background='var(--primary-hover)'" onmouseout="this.style.background='var(--primary)'">
                     <i data-lucide="calendar-plus" class="w-3.5 h-3.5 inline mr-1"></i> Забронировать
                 </button>

@@ -375,8 +375,12 @@ class AuditRegressions(unittest.TestCase):
             card = self.prefix + f"/inventory/{kind}/{item}"
             code = self.prefix + f"/api/inventory/{kind}/{item}/qr"
             sign_in = guest.get(card, follow_redirects=False)
-            self.assertEqual(302, sign_in.status_code)
-            self.assertIn("name=\"next\"", guest.get(sign_in.headers["location"]).text)
+            if kind == "equipment":
+                self.assertEqual(200, sign_in.status_code)
+                self.assertIn("Войти в Lab-Journal", sign_in.text)
+            else:
+                self.assertEqual(302, sign_in.status_code)
+                self.assertIn("name=\"next\"", guest.get(sign_in.headers["location"]).text)
             self.assertEqual(401, guest.get(code).status_code)
             self.assertEqual(404, outsider.get(card).status_code)
             self.assertEqual(404, outsider.get(code).status_code)
@@ -399,6 +403,42 @@ class AuditRegressions(unittest.TestCase):
             "username": "owner", "password": self.password, "next": "//example.test/",
         })
         self.assertTrue(bad.headers["location"].startswith(self.prefix + "/dashboard"))
+
+    def test_equipment_qr_discloses_description_only_after_owner_enables_it(self):
+        import re
+
+        owner = self.request("owner")
+        guest = self.request()
+        outsider = self.request("observer")
+        item_id = "test-shared-equipment"
+        card = self.prefix + "/inventory/equipment/" + item_id
+        endpoint = card + "/qr-visibility"
+        with self.m.SessionLocal.begin() as db:
+            db.add(self.m.EquipmentDB(id=item_id, owner_id="owner", name="Оптический прибор",
+                                      description="Первая строка\nВторая <строка>"))
+        private = guest.get(card, params={"user": "owner"})
+        self.assertIn("Войти в Lab-Journal", private.text)
+        self.assertNotIn("Оптический прибор", private.text)
+        self.assertIn("text/html", private.headers["content-type"])
+        owner_page = owner.get(card)
+        token = re.search(r'name="token" value="([a-f0-9]{64})"', owner_page.text).group(1)
+        self.assertEqual(403, outsider.post(endpoint, data={"token": token, "visibility": "public"}).status_code)
+        self.assertEqual(303, owner.post(endpoint, data={"token": token, "visibility": "public"},
+                                         follow_redirects=False).status_code)
+        for reader in (guest, outsider):
+            scan = reader.get(card)
+            self.assertEqual(200, scan.status_code)
+            self.assertIn("Оптический прибор", scan.text)
+            self.assertIn("Первая строка\nВторая &lt;строка&gt;", scan.text)
+            self.assertNotIn("Термопринтер по USB", scan.text)
+            self.assertNotIn("Владелец", scan.text)
+            self.assertIn("noindex", scan.headers["X-Robots-Tag"])
+        self.assertEqual(401, guest.get(self.prefix + f"/api/inventory/equipment/{item_id}/qr").status_code)
+        self.assertEqual(303, owner.post(endpoint, data={"token": token, "visibility": "private"},
+                                         follow_redirects=False).status_code)
+        self.assertNotIn("Первая строка", guest.get(card).text)
+        listing = owner.get(self.prefix + "/equipment")
+        self.assertRegex(listing.text, r'data-lucide="qr-code"[^>]+></i>\s*QR-код')
 
     def test_print_bridge_keeps_jobs_in_the_pairing_session(self):
         import base64

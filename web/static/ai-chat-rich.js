@@ -36,9 +36,11 @@
 
   function katexSafe(tex, display) {
     if (typeof katex === 'undefined') return esc(tex);
+    // A spacing command cannot act as the base of a superscript or subscript.
+    var normalized = tex.replace(/(\\(?:[,;:! ]|(?:qquad|quad|enspace|thinspace|medspace|thickspace)\b)\s*)(?=[_^])/g, '$1{}');
     try {
-      return katex.renderToString(tex, {
-        throwOnError: false,
+      return katex.renderToString(normalized, {
+        throwOnError: true,
         displayMode: !!display,
         strict: 'ignore'
       });
@@ -571,6 +573,16 @@
       return stash('<div class="gpt-diagram">' + clean + '</div>');
     });
 
+    // Leave TeX examples in code as literal text.
+    raw = raw.replace(/```([a-zA-Z0-9_-]*)\s*([\s\S]*?)```/g, function (_, lang, code) {
+      return stash(
+        '<pre class="gpt-md-pre"><code>' + esc(code.replace(/^\n|\n$/g, '')) + '</code></pre>'
+      );
+    });
+    raw = raw.replace(/`([^`\n]+)`/g, function (_, code) {
+      return stash('<code>' + esc(code) + '</code>');
+    });
+
     // Protect math
     raw = raw.replace(/\$\$([\s\S]+?)\$\$/g, function (_, tex) {
       return stash('<div class="gpt-math-block">' + katexSafe(tex.trim(), true) + '</div>');
@@ -581,15 +593,8 @@
     raw = raw.replace(/\$([^\$\n]+?)\$/g, function (_, tex) {
       return stash('<span class="gpt-math-inline">' + katexSafe(tex.trim(), false) + '</span>');
     });
-    raw = raw.replace(/\\\(([^\)]+?)\\\)/g, function (_, tex) {
+    raw = raw.replace(/\\\(([^\n]+?)\\\)/g, function (_, tex) {
       return stash('<span class="gpt-math-inline">' + katexSafe(tex.trim(), false) + '</span>');
-    });
-
-    // Non-html code fences → styled pre
-    raw = raw.replace(/```([a-zA-Z0-9_-]*)\s*([\s\S]*?)```/g, function (_, lang, code) {
-      return stash(
-        '<pre class="gpt-md-pre"><code>' + esc(code.replace(/^\n|\n$/g, '')) + '</code></pre>'
-      );
     });
 
     function inlineMd(s) {

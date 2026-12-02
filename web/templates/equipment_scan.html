@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{ name or 'Карточка оборудования' }} | Lab-Journal</title>
+    <link rel="icon" href="{{ base_path }}/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ base_path }}/static/styles.css?v=20261126-mobile">
+    <style>
+        .scan-shell { max-width: 640px; margin: 0 auto; padding: 28px 16px; }
+        .scan-brand { margin: 0 0 16px; font-size: 15px; font-weight: 700; }
+        .scan-card { border: 1px solid var(--glass-border); border-radius: 20px; padding: clamp(18px, 5vw, 30px); background: var(--glass-bg); }
+        .scan-card h1 { margin: 0 0 18px; font-size: clamp(1.5rem, 5vw, 2rem); line-height: 1.2; overflow-wrap: anywhere; }
+        .scan-card h2 { margin: 0 0 8px; font-size: 1rem; }
+        .scan-card p { color: var(--text-secondary); line-height: 1.55; margin: 0; overflow-wrap: anywhere; }
+        .scan-description { white-space: pre-wrap; }
+        .scan-sign-in { margin-top: 18px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--primary-hover); color: white; text-decoration: none; font-weight: 600; }
+    </style>
+</head>
+<body>
+    <main class="scan-shell">
+        <p class="scan-brand">Lab-Journal</p>
+        <article class="scan-card">
+            <h1>{{ name or 'Карточка оборудования' }}</h1>
+            {% if shared %}
+            <h2>Описание оборудования</h2>
+            <p class="scan-description">{{ description or 'Описание пока не добавлено.' }}</p>
+            {% elif sign_in %}
+            <p>Войдите в Lab-Journal, чтобы открыть карточку, если у вас есть доступ.</p>
+            <a class="scan-sign-in" href="{{ sign_in }}">Войти в Lab-Journal</a>
+            {% else %}
+            <p>Карточка недоступна. Уточните доступ у владельца оборудования.</p>
+            {% endif %}
+        </article>
+    </main>
+</body>
+</html>

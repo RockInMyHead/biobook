@@ -394,6 +394,8 @@ def _inventory_return_path(value: str) -> str:
 def path_is_public(path: str) -> bool:
     if path in _PRINT_AGENT_PATHS:
         return True
+    if re.fullmatch(r"/inventory/equipment/[a-zA-Z0-9_-]{1,80}", path):
+        return True
     if path in (
         "/",
         "/index.html",
@@ -778,6 +780,7 @@ class EquipmentDB(Base):
     owner_id = Column(String, ForeignKey("users.username"))
     name = Column(String, default="")
     description = Column(Text, default="")
+    qr_description_public = Column(Integer, nullable=False, default=0, server_default="0")
     status = Column(String, default="available")  # available | in_use | maintenance
     created_at = Column(String, default=lambda: datetime.datetime.now().isoformat())
 
@@ -977,6 +980,7 @@ for table, column, col_type in [
     ("equipment", "owner_id", "VARCHAR"),
     ("equipment", "name", "VARCHAR DEFAULT ''"),
     ("equipment", "description", "TEXT DEFAULT ''"),
+    ("equipment", "qr_description_public", "INTEGER NOT NULL DEFAULT 0"),
     ("equipment", "status", "VARCHAR DEFAULT 'available'"),
     ("equipment", "created_at", "VARCHAR"),
     ("equipment_bookings", "id", "VARCHAR"),
@@ -5640,14 +5644,52 @@ def _inventory_target(kind: str, item_id: str) -> str:
     return f"{SITE_ORIGIN}{BASE_PATH}/inventory/{kind}/{quote(item_id, safe='')}"
 
 
+def _equipment_qr_visibility_token(request: Request, item_id: str) -> str:
+    session = request.cookies.get(SESSION_COOKIE, "")
+    return hmac.new(SESSION_SECRET.encode(), f"equipment-qr\0{session}\0{item_id}".encode(), hashlib.sha256).hexdigest()
+
+
+@app.post("/inventory/equipment/{item_id}/qr-visibility")
+def equipment_qr_visibility(
+    request: Request, item_id: str, visibility: Literal["public", "private"] = Form(...),
+    token: str = Form(...), db: Session = Depends(get_db),
+):
+    user = get_session_username(request)
+    if not user or not re.fullmatch(r"[a-f0-9]{64}", token) or not hmac.compare_digest(
+        token, _equipment_qr_visibility_token(request, item_id),
+    ):
+        raise HTTPException(403)
+    item = db.query(EquipmentDB).filter_by(id=item_id, owner_id=user).first()
+    if not item:
+        raise HTTPException(404)
+    item.qr_description_public = int(visibility == "public")
+    db.commit()
+    return RedirectResponse(f"{BASE_PATH}/inventory/equipment/{quote(item_id, safe='')}", status_code=303)
+
+
 @app.get("/inventory/{kind}/{item_id}", response_class=HTMLResponse)
 async def inventory_card(request: Request, kind: str, item_id: str, db: Session = Depends(get_db)):
-    item = _inventory_object(db, request, kind, item_id)
+    qr_visibility_token = ""
     if kind == "equipment":
+        user = get_session_username(request)
+        item = db.get(EquipmentDB, item_id)
+        can_view = item and user and (item.owner_id == user or _can_chat(db, user, item.owner_id))
+        if not can_view:
+            shared = bool(item and item.qr_description_public)
+            next_path = _inventory_return_path(f"{BASE_PATH}/inventory/equipment/{item_id}")
+            login_query = urlencode({"next": next_path})
+            return templates.TemplateResponse(request, "equipment_scan.html", {
+                "name": item.name if shared else None,
+                "description": item.description if shared else None,
+                "shared": shared, "sign_in": "" if user else f"{BASE_PATH}/login?{login_query}",
+            }, status_code=200 if shared or not user else 404, headers={"Cache-Control": "private, no-store"})
+        if item.owner_id == user:
+            qr_visibility_token = _equipment_qr_visibility_token(request, item_id)
         status = {"available": "Доступно", "in_use": "Используется", "maintenance": "На обслуживании"}
         fields = [("Описание", item.description), ("Владелец", item.owner_id), ("Статус", status.get(item.status))]
         back_path = "/equipment"
     else:
+        item = _inventory_object(db, request, kind, item_id)
         fields = [("Категория", item.category), ("Остаток", f"{item.amount} {item.unit}"),
                   ("Минимальный остаток", f"{item.min_amount} {item.unit}"), ("Местоположение", item.location),
                   ("Поставщик", item.supplier)]
@@ -5659,6 +5701,7 @@ async def inventory_card(request: Request, kind: str, item_id: str, db: Session 
     return templates.TemplateResponse(request, "inventory_card.html", {
         "user": _active_username(request), "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
         "fields": fields, "back_path": back_path, "qr_target": _inventory_target(kind, item.id),
+        "qr_visibility_token": qr_visibility_token,
         "bridge_release": PRINT_BRIDGE_RELEASE_URL,
         "active_page": "equipment" if kind == "equipment" else "reagents",
     }, headers={"Cache-Control": "private, no-store"})
