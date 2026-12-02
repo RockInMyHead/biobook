@@ -94,9 +94,10 @@ OCR_API_KEY=sk-or-v1-...
 OCR_API_URL=https://openrouter.ai/api/v1/chat/completions
 OCR_VISION_MODEL=qwen/qwen-2.5-vl-7b-instruct
 AI_HTTP_PROXY=http://USER:PASS@HOST:PORT
+TG_HTTP_PROXY=http://USER:PASS@HOST:PORT
 ```
 
-`AI_HTTP_PROXY` используют и OCR, и ИИ-чат (httpx). После изменений: `sudo systemctl restart biobook`.
+`AI_HTTP_PROXY` используют OCR и ИИ-чат; `TG_HTTP_PROXY` — long-polling Telegram (если пусто, подставляется `AI_HTTP_PROXY`). Глобальные `HTTP_PROXY`/`HTTPS_PROXY` в env не задавайте без `NO_PROXY=api.yookassa.ru` — ЮKassa ходит в API напрямую (`trust_env=False`). После изменений: `sudo systemctl restart biobook`.
 
 ## Журнал Telegram-бота
 

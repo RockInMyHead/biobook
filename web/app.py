@@ -1580,7 +1580,7 @@ def _yookassa_request(method: str, path: str, *, json_body: dict | None = None, 
     headers = {"Content-Type": "application/json"}
     if idempotence_key:
         headers["Idempotence-Key"] = idempotence_key
-    with httpx.Client(timeout=30.0) as client:
+    with httpx.Client(timeout=30.0, trust_env=False) as client:
         resp = client.request(
             method,
             url,
