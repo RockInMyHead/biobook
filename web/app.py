@@ -3070,11 +3070,12 @@ MARKETING_PAGES: dict[str, dict] = {
     "sravnenie-elektronnyh-laboratornyh-zhurnalov": {
         "slug": "sravnenie-elektronnyh-laboratornyh-zhurnalov",
         "h1": "Какой электронный лабораторный журнал выбрать",
-        "seo_title": "Электронные лабораторные журналы: сравнение для вуза и лаборатории",
-        "description": "Сравнение бумажного журнала, Word, Lab-Journal и корпоративных ELN без «лучшего» рейтинга. Для студента, кафедры и лаборатории — честные плюсы и минусы.",
+        "seo_title": "Сравнение ELN: бумага, Word, Lab-Journal и корпоративные журналы",
+        "description": "Обзор и сравнение форматов ведения лабораторных записей (не лендинг продукта). Бумага, Word, учебный веб-журнал и корпоративный ELN — плюсы и минусы для студента и лаборатории.",
         "published": "2026-11-11",
-        "updated": "2026-11-13",
+        "updated": "2026-12-02",
         "body_file": "sravnenie-eln-body.html",
+        "page_kind": "comparison",
     },
     "sravnenie-s-notion": {
         "slug": "sravnenie-s-notion",
@@ -3243,12 +3244,14 @@ def _build_sitemap_xml() -> str:
         if _load_guide_body_html(art["slug"]).strip()
     ]
     guides_hub_lastmod = max(guide_dates) if guide_dates else "2026-11-13"
-    for loc, lastmod in (
-        (f"{base}/", "2026-12-02"),
-        (f"{base}/guides/", guides_hub_lastmod),
-        (f"{base}/sravneniya/", "2026-12-02"),
+    for loc, lastmod, priority in (
+        (f"{base}/", "2026-12-02", "1.0"),
+        (f"{base}/guides/", guides_hub_lastmod, "0.85"),
+        (f"{base}/sravneniya/", "2026-12-02", "0.55"),
     ):
-        lines.append(f"  <url><loc>{loc}</loc><lastmod>{lastmod}</lastmod></url>")
+        lines.append(
+            f"  <url><loc>{loc}</loc><lastmod>{lastmod}</lastmod><priority>{priority}</priority></url>"
+        )
     for art in GUIDE_ARTICLES.values():
         if not _load_guide_body_html(art["slug"]).strip():
             continue
@@ -3260,8 +3263,15 @@ def _build_sitemap_xml() -> str:
         if not _load_marketing_body_html(page).strip():
             continue
         loc = f"{base}/{page['slug']}/"
+        if page["slug"] == "sravnenie-elektronnyh-laboratornyh-zhurnalov":
+            priority = "0.45"
+        elif page.get("page_kind") == "comparison" or page["slug"] == "sravneniya":
+            priority = "0.5"
+        else:
+            priority = "0.5"
         lines.append(
-            f"  <url><loc>{loc}</loc><lastmod>{page.get('updated', page['published'])}</lastmod></url>"
+            f"  <url><loc>{loc}</loc><lastmod>{page.get('updated', page['published'])}</lastmod>"
+            f"<priority>{priority}</priority></url>"
         )
     for slug in LEGAL_PAGES:
         if slug == "public-offer":
@@ -3419,35 +3429,48 @@ def _marketing_page_json_ld(page: dict) -> str:
     org_id = f"{SITE_ORIGIN}/#organization"
     software_id = f"{SITE_ORIGIN}{BASE_PATH}/#software"
     headline = page.get("h1") or page["seo_title"]
-    data = {
-        "@context": "https://schema.org",
-        "@graph": [
+    home_url = f"{SITE_ORIGIN}{BASE_PATH}/"
+    graph: list[dict] = [
+        {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "Главная", "item": f"{SITE_ORIGIN}/"},
+                {"@type": "ListItem", "position": 2, "name": "Lab-Journal", "item": home_url},
+                {"@type": "ListItem", "position": 3, "name": headline, "item": page_url},
+            ],
+        },
+        {
+            "@type": "Article",
+            "@id": f"{page_url}#article",
+            "headline": headline,
+            "description": page["description"],
+            "datePublished": page.get("published") or page["updated"],
+            "dateModified": page["updated"],
+            "author": {"@id": org_id},
+            "publisher": {"@id": org_id},
+            "about": {"@id": software_id},
+            "image": f"{SITE_ORIGIN}{BASE_PATH}/static/og-image.png",
+            "articleSection": "Сравнения",
+            "mainEntityOfPage": page_url,
+            "url": page_url,
+            "inLanguage": "ru",
+        },
+    ]
+    if page.get("page_kind") == "comparison" or page.get("slug") == "sravnenie-elektronnyh-laboratornyh-zhurnalov":
+        graph[1]["genre"] = "comparison"
+        graph[1]["keywords"] = "сравнение ELN, обзор лабораторных журналов"
+        graph.append(
             {
-                "@type": "BreadcrumbList",
-                "itemListElement": [
-                    {"@type": "ListItem", "position": 1, "name": "Главная", "item": f"{SITE_ORIGIN}/"},
-                    {"@type": "ListItem", "position": 2, "name": "Lab-Journal", "item": f"{SITE_ORIGIN}{BASE_PATH}/"},
-                    {"@type": "ListItem", "position": 3, "name": headline, "item": page_url},
-                ],
-            },
-            {
-                "@type": "Article",
-                "@id": f"{page_url}#article",
-                "headline": headline,
-                "description": page["description"],
-                "datePublished": page.get("published") or page["updated"],
-                "dateModified": page["updated"],
-                "author": {"@id": org_id},
-                "publisher": {"@id": org_id},
-                "about": {"@id": software_id},
-                "image": f"{SITE_ORIGIN}{BASE_PATH}/static/og-image.png",
-                "articleSection": "Сравнения",
-                "mainEntityOfPage": page_url,
+                "@type": "WebPage",
+                "@id": f"{page_url}#webpage",
                 "url": page_url,
-                "inLanguage": "ru",
-            },
-        ],
-    }
+                "name": page.get("seo_title") or headline,
+                "isPartOf": {"@id": f"{SITE_ORIGIN}/#website"},
+                "relatedLink": home_url,
+                "description": "Информационный обзор; продукт Lab-Journal — на главной.",
+            }
+        )
+    data = {"@context": "https://schema.org", "@graph": graph}
     return json.dumps(data, ensure_ascii=False)
 
 
