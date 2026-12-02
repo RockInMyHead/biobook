@@ -102,6 +102,24 @@ TG_HTTP_PROXY=http://USER:PASS@HOST:PORT
 
 Исходящий трафик (OCR, ИИ, Telegram, OAuth Яндекс, Whisper) идёт через прокси (`HTTP_PROXY` / `AI_HTTP_PROXY`). **ЮKassa** в коде всегда **без прокси** (`trust_env=False`). `NO_PROXY` — для curl/утилит и как подстраховка; на `biobook` для `api.yookassa.ru` главное — отдельный httpx-клиент. После изменений: `sudo systemctl restart biobook`.
 
+## Ежедневный отчёт в Telegram (21:00)
+
+При заданных `TG_BOT_TOKEN` и чатах (`TG_CHAT_ID` или подписка через `/start`) сервис **каждый день в 21:00** (часовой пояс `ADMIN_TZ_OFFSET_HOURS`, по умолчанию UTC+3) отправляет сводку за календарный день:
+
+- уникальные посетители (фильтр «люди», как в админ-аналитике);
+- среднее время на сайте (от первого до последнего просмотра за день);
+- число регистраций.
+
+Опции в `/etc/biobook.env`:
+
+```bash
+DAILY_REPORT_ENABLED=1
+DAILY_REPORT_HOUR=21
+DAILY_REPORT_MINUTE=0
+```
+
+Состояние «уже отправлено сегодня» — в `web/data/daily_site_report_state.json` на сервере.
+
 ## Журнал Telegram-бота
 
 В режиме опроса команда `/logs` показывает 10 последних записей. `/logs errors` оставляет ошибки и предупреждения. Число записей можно задать командой `/logs 20` или `/logs errors 20`. Журнал доступен чатам, перечисленным через запятую в `TG_CHAT_ID` в `/etc/biobook.env`.

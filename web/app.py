@@ -57,6 +57,7 @@ from services.telegram_inbound import TelegramInboundPolicy
 from services.yookassa_webhook import YooKassaWebhookService
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from guide_publish import apply_scheduled_publish_metadata, guide_is_public, public_guide_articles
+import daily_stats_report
 
 _GRAPH_SCOPE = ExperimentGraphScopePolicy()
 _PRINT_BRIDGE = PrintBridgeRelay()
@@ -141,6 +142,15 @@ TG_HTTP_PROXY = (
     or os.environ.get("HTTP_PROXY", "").strip()
 )
 TG_CHATS_FILE = os.path.join(DATABASE_DIR, "tg_chats.json")
+DAILY_REPORT_ENABLED = os.environ.get("DAILY_REPORT_ENABLED", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+DAILY_REPORT_HOUR = max(0, min(23, int(os.environ.get("DAILY_REPORT_HOUR", "21") or 21)))
+DAILY_REPORT_MINUTE = max(0, min(59, int(os.environ.get("DAILY_REPORT_MINUTE", "0") or 0)))
+_DAILY_REPORT_STARTED = False
 _TG_LOCK = threading.Lock()
 _TG_AI_FAIL_LAST: dict[str, float] = {}
 _TG_AI_FAIL_COOLDOWN_SEC = 300
@@ -1329,6 +1339,7 @@ def tg_notify_ai_issue(where: str, detail: str, *, exception: Exception | None =
 
 
 _TG_EVENT_LABELS = {
+    "daily_report_sent": "Отчёт за день отправлен",
     "poller_started": "Запущен опрос Telegram",
     "webhook_removed": "Webhook отключён для опроса",
     "webhook_remove_failed": "Не удалось отключить webhook",
@@ -2410,6 +2421,89 @@ def _service_visit_analytics(db: Session) -> dict:
     }
 
 
+def _count_registrations_for_local_day(db: Session, report_day: datetime.date) -> int:
+    tz = daily_stats_report.report_timezone()
+    day_start = datetime.datetime.combine(report_day, datetime.time.min, tzinfo=tz)
+    day_end = day_start + datetime.timedelta(days=1)
+    since = day_start.isoformat()
+    until = day_end.isoformat()
+    try:
+        return (
+            db.query(func.count(AuditLogDB.id))
+            .filter(AuditLogDB.action == "register")
+            .filter(AuditLogDB.created_at >= since)
+            .filter(AuditLogDB.created_at < until)
+            .scalar()
+            or 0
+        )
+    except Exception:
+        return 0
+
+
+def _build_daily_site_report(report_day: datetime.date) -> dict:
+    db = SessionLocal()
+    try:
+        rows = _load_visit_rows(db)
+        by_visitor = _group_visits_by_visitor(rows)
+        visit_metrics = daily_stats_report.metrics_from_day_visits(
+            by_visitor,
+            report_day=report_day,
+            tz=daily_stats_report.report_timezone(),
+            classify=_classify_visitor_quality,
+            quality_passes=_quality_passes,
+            quality_mode="human",
+        )
+        visit_metrics["registrations"] = int(_count_registrations_for_local_day(db, report_day))
+        return visit_metrics
+    finally:
+        db.close()
+
+
+def _deliver_daily_site_report(report_day: datetime.date) -> None:
+    if daily_stats_report.report_already_sent(report_day):
+        return
+    metrics = _build_daily_site_report(report_day)
+    body = daily_stats_report.format_daily_report_message(
+        day=report_day,
+        unique_visitors=int(metrics["unique_visitors"]),
+        avg_session_seconds=float(metrics["avg_session_seconds"]),
+        registrations=int(metrics["registrations"]),
+        pageviews=int(metrics.get("pageviews") or 0),
+    )
+    tg_notify(body, purpose="отчёт за день")
+    daily_stats_report.mark_report_sent(report_day)
+    _TG_LOG.info(
+        "daily_report sent day=%s uniques=%s registrations=%s avg_s=%s",
+        report_day.isoformat(),
+        metrics["unique_visitors"],
+        metrics["registrations"],
+        metrics["avg_session_seconds"],
+    )
+
+
+def start_daily_report_scheduler() -> None:
+    global _DAILY_REPORT_STARTED
+    if _DAILY_REPORT_STARTED or not DAILY_REPORT_ENABLED:
+        return
+    if not TG_BOT_TOKEN:
+        _TG_LOG.info("daily_report event=disabled reason=missing_tg_token")
+        return
+    _DAILY_REPORT_STARTED = True
+    daily_stats_report.start_daily_report_scheduler(
+        _deliver_daily_site_report,
+        hour=DAILY_REPORT_HOUR,
+        minute=DAILY_REPORT_MINUTE,
+        enabled=True,
+        tz=daily_stats_report.report_timezone(),
+    )
+    _TG_LOG.info(
+        "daily_report event=scheduler_started at=%02d:%02d tz=UTC%+d",
+        DAILY_REPORT_HOUR,
+        DAILY_REPORT_MINUTE,
+        int(os.environ.get("ADMIN_TZ_OFFSET_HOURS", "3") or 3),
+    )
+
+
 @app.middleware("http")
 async def service_visit_middleware(request: Request, call_next):
     inner = _request_inner_path(request)
@@ -2761,6 +2855,7 @@ async def biobook_startup():
             "Миграция паролей: открытых — %d, PBKDF2 — %d", plaintext_count, pbkdf2_count,
         )
     start_tg_poller()
+    start_daily_report_scheduler()
 
 
 NOTEBOOKS_BASE = os.environ.get("NOTEBOOKS_PATH", "/workspace/notebooks")
