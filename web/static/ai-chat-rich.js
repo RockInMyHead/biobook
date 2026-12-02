@@ -421,6 +421,7 @@
     parts.push('</style>');
     if (headExtra) parts.push(headExtra);
     parts.push('<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"><\/script>');
+    parts.push('<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js" crossorigin="anonymous"><\/script>');
     parts.push('<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"><\/script>');
     parts.push('</head><body>');
     parts.push('<div id="lab-root">' + htmlOnly + '</div>');

@@ -12,6 +12,13 @@ function createRenderer(renderToString) {
     return window.LabAIChatRich.formatRich;
 }
 
+test('chat messages and interactive artifacts load mhchem after the matching KaTeX version', () => {
+    const template = fs.readFileSync(path.join(__dirname, '../templates/ai_chat.html'), 'utf8');
+    const coreThenChemistry = /katex@([\d.]+)\/dist\/katex\.min\.js[^\n]*\n[^\n]*katex@\1\/dist\/contrib\/mhchem\.min\.js/;
+    assert.match(template, coreThenChemistry);
+    assert.match(source, coreThenChemistry);
+});
+
 test('superscripts after spacing have an empty base and inline parentheses stay in the formula', () => {
     const seen = [];
     const render = createRenderer((tex, options) => {

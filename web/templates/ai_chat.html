@@ -1053,7 +1053,8 @@
 {% block extra_scripts %}
 {% if ai_enabled %}
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
-<script defer src="{{ base_path }}/static/ai-chat-rich.js?v=11"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js" crossorigin="anonymous"></script>
+<script defer src="{{ base_path }}/static/ai-chat-rich.js?v=12"></script>
 <script>
 (function () {
     const BASE = {{ base_path|tojson }};
@@ -1648,16 +1649,8 @@
         }
     })();
 
-    // Wait for deferred katex + rich helper
-    let tries = 0;
-    (function waitLibs() {
-        if ((window.katex && window.LabAIChatRich) || tries > 40) {
-            boot();
-            return;
-        }
-        tries += 1;
-        setTimeout(waitLibs, 50);
-    })();
+    // Restore saved messages after the deferred formula renderer and extensions load.
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
 })();
 </script>
 {% endif %}
