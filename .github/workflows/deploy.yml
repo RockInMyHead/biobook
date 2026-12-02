@@ -154,6 +154,26 @@ jobs:
           # Ensure data stays writable by the service user
           sudo chown -R www-data:www-data "$DST/data" || true
 
+          # If AI_HTTP_PROXY is set, mirror to global outbound proxy (YooKassa bypasses proxy in app code).
+          ENV=/etc/biobook.env
+          if sudo test -f "$ENV"; then
+            PROXY=$(sudo grep -m1 '^AI_HTTP_PROXY=' "$ENV" | cut -d= -f2- || true)
+            if [ -n "$PROXY" ]; then
+              NO_PROXY_VAL='api.yookassa.ru,127.0.0.1,localhost,::1'
+              tmp=$(mktemp)
+              sudo grep -Ev '^(AI_HTTP_PROXY|TG_HTTP_PROXY|HTTP_PROXY|HTTPS_PROXY|NO_PROXY)=' "$ENV" > "$tmp" || true
+              {
+                echo "AI_HTTP_PROXY=${PROXY}"
+                echo "TG_HTTP_PROXY=${PROXY}"
+                echo "HTTP_PROXY=${PROXY}"
+                echo "HTTPS_PROXY=${PROXY}"
+                echo "NO_PROXY=${NO_PROXY_VAL}"
+              } >> "$tmp"
+              sudo install -m 600 -o root -g root "$tmp" "$ENV"
+              rm -f "$tmp"
+            fi
+          fi
+
           for path in app.py templates/experiment_detail.html templates/materials.html templates/inventory_card.html templates/inventory_print.html static/inventory-print.js; do
             cmp "$SRC/$path" "$DST/$path"
           done
