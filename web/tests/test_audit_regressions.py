@@ -730,6 +730,28 @@ class AuditRegressions(unittest.TestCase):
         member = self.request("member")
         self.assertEqual(404, member.get(wiki_hub).status_code)
 
+    def test_robots_allows_ai_crawlers(self):
+        client = TestClient(self.m.app, base_url="https://testserver")
+        self.addCleanup(client.close)
+        body = client.get(self.prefix + "/robots.txt").text
+        self.assertIn("GPTBot", body)
+        self.assertIn("llms-full.txt", body)
+        self.assertIn("ai.txt", body)
+
+    def test_sitemap_includes_compare_hub(self):
+        client = TestClient(self.m.app, base_url="https://testserver")
+        self.addCleanup(client.close)
+        xml = client.get(self.prefix + "/sitemap.xml").text
+        self.assertIn("/sravneniya/", xml)
+        self.assertIn("/sravnenie-s-google-docs/", xml)
+
+    def test_compare_hub_returns_200(self):
+        client = TestClient(self.m.app, base_url="https://testserver")
+        self.addCleanup(client.close)
+        response = client.get(self.prefix + "/sravneniya/")
+        self.assertEqual(200, response.status_code)
+        self.assertIn("compare-list", response.text)
+
 
 if __name__ == "__main__":
     unittest.main()

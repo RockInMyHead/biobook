@@ -14,4 +14,5 @@ notebooks/*
 
 .deploy-keys/
 web/indexnow_key.txt
-web/[0-9a-f]*.txt
+web/[0-9a-f][0-9a-f]*.txt
+!web/ai.txt

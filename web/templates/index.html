@@ -11,6 +11,7 @@
     <meta name="robots" content="index, follow, max-image-preview:large">
     <link rel="canonical" href="{{ seo_url }}">
     <link rel="describedby" href="{{ site_origin }}{{ base_path }}/llms.txt">
+    <link rel="alternate" type="text/plain" href="{{ site_origin }}{{ base_path }}/ai.txt" title="ai.txt for AI assistants">
     <meta name="theme-color" content="#05070a">
 
     <meta property="og:type" content="website">
@@ -54,6 +55,13 @@
           "@id": "{{ site_origin }}/#website",
           "url": "{{ site_origin }}/",
           "name": "Lab-Journal",
+          "alternateName": [
+            "Электронный лабораторный журнал Lab-Journal",
+            "ELN Lab-Journal",
+            "лабораторный журнал онлайн"
+          ],
+          "description": "Электронный лабораторный журнал для студентов: OCR, ИИ-агент, отчёты DOCX/PDF.",
+          "inLanguage": "ru",
           "publisher": { "@id": "{{ site_origin }}/#organization" }
         },
         {

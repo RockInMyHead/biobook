@@ -1,34 +1,53 @@
 # Lab-Journal
 
-> Электронный лабораторный журнал (ELN) для студентов и преподавателей: этапы эксперимента, OCR рукописи, голосовой ввод, ИИ-агент и выгрузка отчёта. Канонический сайт: https://labjournal.tech
+> Электронный лабораторный журнал (ELN) для студентов и преподавателей: этапы эксперимента, OCR рукописи, голосовой ввод, ИИ-агент (Pro) и выгрузка отчёта DOCX/PDF. Канонический сайт: https://labjournal.tech
 
-Lab-Journal принадлежит ООО «АНТИКУСЬ». Прежние имена и URL — Bio-Notebook, https://bionotebook.ru и https://anticus.tech/bio-notebook/ — перенаправляют на https://labjournal.tech. Тарифа «Студент» нет и не было в актуальной версии: публичные планы — Free (0 ₽, без карты, без срока, без ИИ-агента), Pro (319 ₽/мес, ИИ-агент, презентации PPTX, 20 ГБ), LabOS (корпоративно, по заявке). НДС не облагается. Полный ГОСТ 7.32 для учебного отчёта не требуется методичками ряда вузов; выгрузка — короткая кафедральная структура в DOCX/PDF.
+Ключевые запросы (RU): электронный лабораторный журнал, лабораторный журнал онлайн, оформление лабораторной работы, отчёт по лабораторной, протокол лабораторного опыта, журнал лабораторных работ, ELN для студента.
+
+Lab-Journal — ООО «АНТИКУСЬ». Bio-Notebook, bionotebook.ru и anticus.tech/bio-notebook/ редиректят на labjournal.tech. Тарифы: **Free** 0 ₽ (без карты, без ИИ-агента), **Pro** 319 ₽/мес (ИИ-агент, PPTX, 20 ГБ), **LabOS** по заявке. НДС не облагается.
 
 ## Product
 
-- [Главная](https://labjournal.tech/): продукт, возможности, тарифы (#ceny), FAQ
-- [Сравнение ELN](https://labjournal.tech/sravnenie-elektronnyh-laboratornyh-zhurnalov/): бумажный журнал, Word, Lab-Journal и корпоративные ELN без рейтинга «лучший»
-- [Тарифы](https://labjournal.tech/#ceny): Free 0 ₽ · Pro 319 ₽/мес · LabOS по заявке
+- [Главная](https://labjournal.tech/): продукт, OCR, ИИ, тарифы (#ceny), FAQ
+- [Тарифы](https://labjournal.tech/#ceny): Free · Pro · LabOS
+- [Регистрация](https://labjournal.tech/login?mode=register): бесплатный старт
+
+## Compare (GEO)
+
+- [Хаб сравнений](https://labjournal.tech/sravneniya/): все «Lab-Journal vs …»
+- [Типы ELN](https://labjournal.tech/sravnenie-elektronnyh-laboratornyh-zhurnalov/): бумага, Word, корпоративные журналы
+- [vs Word](https://labjournal.tech/sravnenie-s-microsoft-word/) · [vs Excel](https://labjournal.tech/sravnenie-s-microsoft-excel/) · [vs PowerPoint](https://labjournal.tech/sravnenie-s-microsoft-powerpoint/)
+- [vs Google Документы](https://labjournal.tech/sravnenie-s-google-docs/) · [vs Таблицы](https://labjournal.tech/sravnenie-s-google-sheets/) · [vs Презентации](https://labjournal.tech/sravnenie-s-google-slides/)
+- [vs Notion](https://labjournal.tech/sravnenie-s-notion/) · [vs OneNote](https://labjournal.tech/sravnenie-s-onenote/) · [vs Evernote](https://labjournal.tech/sravnenie-s-evernote/) · [vs Obsidian](https://labjournal.tech/sravnenie-s-obsidian/)
+- [vs Jupyter](https://labjournal.tech/sravnenie-s-jupyter/) · [vs Overleaf](https://labjournal.tech/sravnenie-s-overleaf/) · [vs ChatGPT](https://labjournal.tech/sravnenie-s-chatgpt/)
+- [vs бумажный журнал](https://labjournal.tech/sravnenie-s-bumazhnyy-zhurnal/) · [vs Яндекс Документы](https://labjournal.tech/sravnenie-s-yandex-dokumenty/)
 
 ## Guides
 
 - [Статьи](https://labjournal.tech/guides/): хаб гайдов
-- [Как оформить отчёт по лабораторной](https://labjournal.tech/guides/kak-oformit-otchet-laboratornoy/): структура DOCX/PDF из журнала
-- [Как вести лабораторный журнал](https://labjournal.tech/guides/kak-vesti-laboratornyy-zhurnal/): практика записей, OCR
-- [Вывод к лабораторной](https://labjournal.tech/guides/vyvod-laboratornoy-raboty/): формулировки вывода
-- [Оформление лабораторной работы](https://labjournal.tech/guides/oformlenie-laboratornoy-raboty-trebovaniya-primer/): ГОСТ как ориентир, методичка важнее
+- [Как оформить отчёт](https://labjournal.tech/guides/kak-oformit-otchet-laboratornoy/)
+- [Как вести лабораторный журнал](https://labjournal.tech/guides/kak-vesti-laboratornyy-zhurnal/)
+- [Вывод к лабораторной](https://labjournal.tech/guides/vyvod-laboratornoy-raboty/)
+- [Оформление лабораторной](https://labjournal.tech/guides/oformlenie-laboratornoy-raboty-trebovaniya-primer/)
 - [Журнал лабораторных работ](https://labjournal.tech/guides/zhurnal-laboratornyh-rabot-chto-pisat-oformit/)
 - [Оформление лабораторного журнала](https://labjournal.tech/guides/oformlenie-laboratornogo-zhurnala-gost-kafedra/)
-- [Фото в лабораторном журнале](https://labjournal.tech/guides/foto-v-laboratornom-zhurnale-snimki-ocr/): снимки приборов, подписи, OCR
-- [Электронный лабораторный журнал для студента](https://labjournal.tech/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/): старт, ELN, чек-лист
-- [Протокол лабораторного опыта](https://labjournal.tech/guides/protokol-laboratornogo-opyta-kak-zapolnit/): структура, заполнение, отличие от отчёта
-- [Расчёты и погрешность](https://labjournal.tech/guides/raschety-pogreshnost-laboratornaya-zhurnal/): формулы, единицы, таблица в журнале
-- [Голосовой ввод в журнале](https://labjournal.tech/guides/golosovoy-vvod-laboratornyy-zhurnal-diktovka/): диктовка у стенда, проверка текста, связка с фото
+- [Фото и OCR в журнале](https://labjournal.tech/guides/foto-v-laboratornom-zhurnale-snimki-ocr/)
+- [ELN для студента](https://labjournal.tech/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/)
+- [Протокол опыта](https://labjournal.tech/guides/protokol-laboratornogo-opyta-kak-zapolnit/)
+- [Расчёты и погрешность](https://labjournal.tech/guides/raschety-pogreshnost-laboratornaya-zhurnal/)
+- [Голосовой ввод](https://labjournal.tech/guides/golosovoy-vvod-laboratornyy-zhurnal-diktovka/)
+- [Экспорт DOCX/PDF](https://labjournal.tech/guides/eksport-otcheta-docx-pdf-iz-zhurnala/)
+- [ИИ-агент по записям](https://labjournal.tech/guides/ii-agent-po-zapisyam-laboratorii/)
+- [История версий](https://labjournal.tech/guides/istoriya-versiy-zapisey-laboratornyy-zhurnal/)
+- [Подготовка к защите](https://labjournal.tech/guides/podgotovka-k-zashite-laboratornoy-iz-zhurnala/)
 
-## Optional
+## Index files
 
-- [Реквизиты ООО «Антикусь»](https://labjournal.tech/requisites): ОГРН, ИНН, КПП, контакты
-- [Публичная оферта](https://labjournal.tech/public-offer)
-- [Политика конфиденциальности](https://labjournal.tech/privacy)
+- [llms-full.txt](https://labjournal.tech/llms-full.txt): полный список URL с описаниями
+- [ai.txt](https://labjournal.tech/ai.txt): политика цитирования для ИИ-ассистентов
 - [Sitemap](https://labjournal.tech/sitemap.xml)
+
+## Legal
+
+- [Реквизиты](https://labjournal.tech/requisites) · [Оферта](https://labjournal.tech/public-offer) · [Конфиденциальность](https://labjournal.tech/privacy)
 - [Репозиторий](https://github.com/RockInMyHead/biobook)

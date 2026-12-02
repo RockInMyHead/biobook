@@ -306,6 +306,14 @@ LAB_ADMIN_PATH = (os.environ.get("LAB_ADMIN_PATH", "/lab-admin") or "/lab-admin"
 if not LAB_ADMIN_PATH.startswith("/"):
     LAB_ADMIN_PATH = "/" + LAB_ADMIN_PATH
 SITE_ORIGIN = os.environ.get("SITE_ORIGIN", "https://labjournal.tech").rstrip("/")
+SEO_DISCOVERY_PATHS = (
+    "/robots.txt",
+    "/sitemap.xml",
+    "/sitemap-guides.xml",
+    "/llms.txt",
+    "/llms-full.txt",
+    "/ai.txt",
+)
 PRINT_BRIDGE_VERSION = Path(__file__).with_name("print_bridge").joinpath("VERSION").read_text(encoding="utf-8").strip()
 PRINT_BRIDGE_RELEASE_URL = os.environ.get(
     "PRINT_BRIDGE_RELEASE_URL",
@@ -402,6 +410,8 @@ def path_is_public(path: str) -> bool:
         "/favicon.ico",
         "/yandex_bd93356772fa18fd.html",
         "/llms.txt",
+        "/llms-full.txt",
+        "/ai.txt",
         "/downloads/biolab-print-bridge.zip",
     ):
         return True
@@ -429,7 +439,7 @@ def path_is_public(path: str) -> bool:
         return True
     if path == "/legal" or path.startswith("/legal/"):
         return True
-    if path in ("/sitemap-guides.xml", "/sitemap.xml", "/robots.txt", "/llms.txt"):
+    if path in SEO_DISCOVERY_PATHS:
         return True
     if path == "/api/labos-lead":
         return True
@@ -1902,8 +1912,7 @@ def _should_track_service_visit(inner_path: str, method: str) -> bool:
         "/favicon.ico",
         "/sitemap-guides.xml",
         "/sitemap.xml",
-        "/robots.txt",
-        "/llms.txt",
+        *SEO_DISCOVERY_PATHS,
     ):
         return False
     # tech / legal noise often hit by auditors — still track, but analytics can filter
@@ -2636,7 +2645,7 @@ async def session_auth_middleware(request: Request, call_next):
             db.close()
 
     response = await call_next(request)
-    if path in ("/robots.txt", "/sitemap.xml", "/sitemap-guides.xml", "/llms.txt"):
+    if path in SEO_DISCOVERY_PATHS:
         return response
     if (
         not path_seo_indexable(path)
@@ -2750,11 +2759,13 @@ FAQ_LANDING: list[dict[str, str]] = [
     {
         "question": "Чем Lab-Journal отличается от Word?",
         "answer": (
-            "Структура по эксперименту, OCR, версии и ИИ по вашим записям — сравнение."
+            "Структура по эксперименту, OCR, версии и ИИ по вашим записям. "
+            f"Подробнее: {SITE_ORIGIN}/sravnenie-s-microsoft-word/"
         ),
         "answer_html": (
             "Структура по эксперименту, OCR, версии и ИИ по вашим записям — "
-            '<a href="#sravnenie" style="color:#0e7490">сравнение</a>.'
+            f'<a href="{BASE_PATH}/sravnenie-s-microsoft-word/" style="color:#0e7490">'
+            "сравнение с Word</a>."
         ),
     },
     {
@@ -2973,6 +2984,62 @@ GUIDE_ARTICLES: dict[str, dict] = {
         "mid_image_after_h2": "kak-diktovat",
         "body_html": "",
     },
+    "eksport-otcheta-docx-pdf-iz-zhurnala": {
+        "slug": "eksport-otcheta-docx-pdf-iz-zhurnala",
+        "h1": "Экспорт отчёта",
+        "h1_em": "DOCX и PDF из журнала",
+        "kicker": "// Отчёт из записей",
+        "seo_title": "Экспорт отчёта лабораторной в DOCX и PDF из Lab-Journal",
+        "title": "Экспорт отчёта в DOCX и PDF из лабораторного журнала",
+        "description": "Как собрать отчёт по лабораторной из записей Lab-Journal и выгрузить DOCX или PDF: что входит в файл, чек-лист перед сдачей и отличие от методички кафедры.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-otchet-hero.jpg",
+        "body_html": "",
+    },
+    "ii-agent-po-zapisyam-laboratorii": {
+        "slug": "ii-agent-po-zapisyam-laboratorii",
+        "h1": "ИИ-агент",
+        "h1_em": "по записям лаборатории",
+        "kicker": "// Pro и чат",
+        "seo_title": "ИИ-агент Lab-Journal: помощь по вашим записям опыта",
+        "title": "ИИ-агент по записям лаборатории",
+        "description": "Как использовать ИИ-агент Lab-Journal на Pro: проверка вывода, единицы, подготовка к защите. Ограничения, этика и типовые запросы в чате.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-eln-student-hero.jpg",
+        "body_html": "",
+    },
+    "istoriya-versiy-zapisey-laboratornyy-zhurnal": {
+        "slug": "istoriya-versiy-zapisey-laboratornyy-zhurnal",
+        "h1": "История версий",
+        "h1_em": "исправлений в журнале",
+        "kicker": "// Версии записей",
+        "seo_title": "История версий записей в лабораторном журнале",
+        "title": "История версий записей в лабораторном журнале",
+        "description": "Зачем в электронном журнале хранить версии правок, как показать исправления на допуске и чем это отличается от бумажной тетради.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-vesti-hero.jpg",
+        "body_html": "",
+    },
+    "podgotovka-k-zashite-laboratornoy-iz-zhurnala": {
+        "slug": "podgotovka-k-zashite-laboratornoy-iz-zhurnala",
+        "h1": "Подготовка к защите",
+        "h1_em": "лабораторной из журнала",
+        "kicker": "// Защита",
+        "seo_title": "Подготовка к защите лабораторной: план из журнала Lab-Journal",
+        "title": "Подготовка к защите лабораторной из журнала",
+        "description": "План выступления 5–7 минут, типовые вопросы преподавателя, материалы из журнала и связь с экспортом отчёта.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-oformlenie-hero.jpg",
+        "body_html": "",
+    },
 }
 
 MARKETING_PAGES: dict[str, dict] = {
@@ -2984,6 +3051,150 @@ MARKETING_PAGES: dict[str, dict] = {
         "published": "2026-11-11",
         "updated": "2026-11-13",
         "body_file": "sravnenie-eln-body.html",
+    },
+    "sravnenie-s-notion": {
+        "slug": "sravnenie-s-notion",
+        "h1": "Lab-Journal и Notion для лабораторной",
+        "seo_title": "Сравнение Lab-Journal и Notion для лабораторных работ",
+        "description": "Чем Lab-Journal отличается от Notion для ведения опыта: этапы, OCR, экспорт отчёта и ИИ по своим записям.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-notion-body.html",
+    },
+    "sravnenie-s-microsoft-word": {
+        "slug": "sravnenie-s-microsoft-word",
+        "h1": "Lab-Journal и Microsoft Word",
+        "seo_title": "Сравнение Lab-Journal и Word для лабораторного журнала",
+        "description": "Таблица сравнения: журнал опыта в Word против структурированного ELN Lab-Journal.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-microsoft-word-body.html",
+    },
+    "sravnenie-s-chatgpt": {
+        "slug": "sravnenie-s-chatgpt",
+        "h1": "Lab-Journal и ChatGPT",
+        "seo_title": "Сравнение Lab-Journal и ChatGPT для лабораторных",
+        "description": "Почему агент по своим записям и журнал отличаются от общего чата ChatGPT при оформлении лабораторной.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-chatgpt-body.html",
+    },
+    "sravnenie-s-jupyter": {
+        "slug": "sravnenie-s-jupyter",
+        "h1": "Lab-Journal и Jupyter",
+        "seo_title": "Сравнение Lab-Journal и Jupyter Notebook",
+        "description": "Когда выбирать Jupyter для кода и расчётов, а когда — Lab-Journal для протокола, OCR и отчёта.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-jupyter-body.html",
+    },
+    "sravneniya": {
+        "slug": "sravneniya",
+        "h1": "Сравнения Lab-Journal с Word, Notion и другими",
+        "seo_title": "Сравнение Lab-Journal с Word, Excel, Notion, ChatGPT",
+        "description": "Хаб сравнений: электронный лабораторный журнал Lab-Journal против Word, Google Документов, Notion, Jupyter, ChatGPT и бумажного журнала.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravneniya-body.html",
+    },
+    "sravnenie-s-bumazhnyy-zhurnal": {
+        "slug": "sravnenie-s-bumazhnyy-zhurnal",
+        "h1": "Lab-Journal и бумажный журнал",
+        "seo_title": "Электронный и бумажный лабораторный журнал: сравнение",
+        "description": "Бумажная тетрадь против ELN Lab-Journal: версии, OCR, экспорт отчёта и что требует кафедра.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-bumazhnyy-zhurnal-body.html",
+    },
+    "sravnenie-s-google-docs": {
+        "slug": "sravnenie-s-google-docs",
+        "h1": "Lab-Journal и Google Документы",
+        "seo_title": "Сравнение Lab-Journal и Google Документов для лабораторных",
+        "description": "Google Документы для текста и Lab-Journal для этапов опыта, OCR и отчёта DOCX/PDF.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-google-docs-body.html",
+    },
+    "sravnenie-s-google-sheets": {
+        "slug": "sravnenie-s-google-sheets",
+        "h1": "Lab-Journal и Google Таблицы",
+        "seo_title": "Сравнение Lab-Journal и Google Таблиц для лабораторных",
+        "description": "Таблицы для расчётов и журнал опыта с этапами, фото приборов и выгрузкой отчёта.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-google-sheets-body.html",
+    },
+    "sravnenie-s-google-slides": {
+        "slug": "sravnenie-s-google-slides",
+        "h1": "Lab-Journal и Google Презентации",
+        "seo_title": "Сравнение Lab-Journal и Google Презентаций",
+        "description": "Презентация для защиты и журнал с отчётом: когда нужен ELN, а когда слайды.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-google-slides-body.html",
+    },
+    "sravnenie-s-microsoft-excel": {
+        "slug": "sravnenie-s-microsoft-excel",
+        "h1": "Lab-Journal и Microsoft Excel",
+        "seo_title": "Сравнение Lab-Journal и Excel для лабораторного журнала",
+        "description": "Excel для таблиц измерений и Lab-Journal для протокола, OCR и сдачи лабораторной.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-microsoft-excel-body.html",
+    },
+    "sravnenie-s-microsoft-powerpoint": {
+        "slug": "sravnenie-s-microsoft-powerpoint",
+        "h1": "Lab-Journal и Microsoft PowerPoint",
+        "seo_title": "Сравнение Lab-Journal и PowerPoint для защиты лабораторной",
+        "description": "PowerPoint для выступления и журнал с данными опыта, отчётом и ИИ по записям.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-microsoft-powerpoint-body.html",
+    },
+    "sravnenie-s-onenote": {
+        "slug": "sravnenie-s-onenote",
+        "h1": "Lab-Journal и OneNote",
+        "seo_title": "Сравнение Lab-Journal и OneNote для лабораторных работ",
+        "description": "Заметки OneNote и структурированный электронный лабораторный журнал с экспортом отчёта.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-onenote-body.html",
+    },
+    "sravnenie-s-evernote": {
+        "slug": "sravnenie-s-evernote",
+        "h1": "Lab-Journal и Evernote",
+        "seo_title": "Сравнение Lab-Journal и Evernote",
+        "description": "Evernote для заметок и Lab-Journal для протокола опыта, OCR и отчёта по методичке.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-evernote-body.html",
+    },
+    "sravnenie-s-obsidian": {
+        "slug": "sravnenie-s-obsidian",
+        "h1": "Lab-Journal и Obsidian",
+        "seo_title": "Сравнение Lab-Journal и Obsidian для лабораторного журнала",
+        "description": "Obsidian для личной базы знаний и ELN с этапами эксперимента и выгрузкой DOCX/PDF.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-obsidian-body.html",
+    },
+    "sravnenie-s-overleaf": {
+        "slug": "sravnenie-s-overleaf",
+        "h1": "Lab-Journal и Overleaf",
+        "seo_title": "Сравнение Lab-Journal и Overleaf / LaTeX",
+        "description": "LaTeX для статьи и Lab-Journal для учебного протокола, расчётов и отчёта в вузе.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-overleaf-body.html",
+    },
+    "sravnenie-s-yandex-dokumenty": {
+        "slug": "sravnenie-s-yandex-dokumenty",
+        "h1": "Lab-Journal и Яндекс Документы",
+        "seo_title": "Сравнение Lab-Journal и Яндекс Документов",
+        "description": "Яндекс Документы для совместного текста и журнал опыта с OCR и ИИ по своим записям.",
+        "published": "2026-12-02",
+        "updated": "2026-12-02",
+        "body_file": "sravnenie-s-yandex-dokumenty-body.html",
     },
 }
 
@@ -3009,8 +3220,9 @@ def _build_sitemap_xml() -> str:
     ]
     guides_hub_lastmod = max(guide_dates) if guide_dates else "2026-11-13"
     for loc, lastmod in (
-        (f"{base}/", "2026-11-19"),
+        (f"{base}/", "2026-12-02"),
         (f"{base}/guides/", guides_hub_lastmod),
+        (f"{base}/sravneniya/", "2026-12-02"),
     ):
         lines.append(f"  <url><loc>{loc}</loc><lastmod>{lastmod}</lastmod></url>")
     for art in GUIDE_ARTICLES.values():
@@ -3039,37 +3251,89 @@ def _build_sitemap_xml() -> str:
     return "\n".join(lines)
 
 
+_ROBOTS_PRIVATE = (
+    "Disallow: /api/\n"
+    "Disallow: /auth/\n"
+    "Disallow: /admin\n"
+    f"Disallow: {LAB_ADMIN_PATH}\n"
+    "Disallow: /login\n"
+    "Disallow: /register\n"
+    "Disallow: /dashboard\n"
+    "Disallow: /ai-chat\n"
+    "Disallow: /account\n"
+    "Disallow: /experiment/\n"
+    "Disallow: /friends\n"
+    "Disallow: /chat\n"
+    "Disallow: /share/\n"
+    "Disallow: /invite\n"
+    "Disallow: /equipment\n"
+    "Disallow: /projects\n"
+    "Disallow: /materials\n"
+    "Disallow: /consumables\n"
+    "Disallow: /static/uploads/\n"
+)
+
+
 @app.get("/robots.txt", response_class=Response)
 async def robots_txt():
     sitemap_url = f"{SITE_ORIGIN}{BASE_PATH}/sitemap.xml" if BASE_PATH else f"{SITE_ORIGIN}/sitemap.xml"
     llms_url = f"{SITE_ORIGIN}{BASE_PATH}/llms.txt" if BASE_PATH else f"{SITE_ORIGIN}/llms.txt"
-    body = (
-        "User-agent: *\n"
-        "Disallow: /api/\n"
-        "Disallow: /auth/\n"
-        "Disallow: /admin\n"
-        f"Disallow: {LAB_ADMIN_PATH}\n"
-        "Disallow: /login\n"
-        "Disallow: /register\n"
-        "Disallow: /dashboard\n"
-        "Disallow: /ai-chat\n"
-        "Disallow: /account\n"
-        "Disallow: /experiment/\n"
-        "Disallow: /friends\n"
-        "Disallow: /chat\n"
-        "Disallow: /share/\n"
-        "Disallow: /invite\n"
-        "Disallow: /equipment\n"
-        "Disallow: /projects\n"
-        "Disallow: /materials\n"
-        "Disallow: /consumables\n"
-        "Disallow: /static/uploads/\n"
-        "Clean-param: utm_source&utm_medium&utm_campaign&utm_content&utm_term&yclid\n"
+    llms_full_url = f"{SITE_ORIGIN}{BASE_PATH}/llms-full.txt" if BASE_PATH else f"{SITE_ORIGIN}/llms-full.txt"
+    ai_url = f"{SITE_ORIGIN}{BASE_PATH}/ai.txt" if BASE_PATH else f"{SITE_ORIGIN}/ai.txt"
+    ai_agents = (
+        "GPTBot",
+        "ChatGPT-User",
+        "ClaudeBot",
+        "anthropic-ai",
+        "PerplexityBot",
+        "Google-Extended",
+        "Applebot-Extended",
+        "cohere-ai",
+    )
+    blocks = [
+        "User-agent: *\n" + _ROBOTS_PRIVATE + "Clean-param: utm_source&utm_medium&utm_campaign&utm_content&utm_term&yclid\n",
+    ]
+    for agent in ai_agents:
+        blocks.append(f"User-agent: {agent}\nAllow: /\n" + _ROBOTS_PRIVATE)
+    blocks.append(
         "\n"
         f"Sitemap: {sitemap_url}\n"
-        f"# LLM context: {llms_url}\n"
+        f"# LLM context (GEO): {llms_url}\n"
+        f"# Full index: {llms_full_url}\n"
+        f"# AI policy: {ai_url}\n"
     )
+    body = "\n".join(blocks)
     return Response(content=body, media_type="text/plain; charset=utf-8")
+
+
+def _build_llms_full_txt() -> str:
+    base = f"{SITE_ORIGIN}{BASE_PATH}"
+    lines = [
+        "# Lab-Journal — полный указатель публичных страниц",
+        "",
+        f"> Канонический сайт: {SITE_ORIGIN}",
+        "",
+        "## Product",
+        f"- [{SITE_ORIGIN}/]({base}/): электронный лабораторный журнал (ELN), OCR, ИИ-агент, тарифы",
+        "",
+        "## Guides",
+    ]
+    for art in sorted(GUIDE_ARTICLES.values(), key=lambda a: a.get("published", "")):
+        if not _load_guide_body_html(art["slug"]).strip():
+            continue
+        url = f"{base}/guides/{art['slug']}/"
+        desc = (art.get("description") or art.get("title") or "").strip()
+        lines.append(f"- [{art.get('title', art['slug'])}]({url}): {desc}")
+    lines.extend(["", "## Compare"])
+    for page in sorted(MARKETING_PAGES.values(), key=lambda p: p.get("slug", "")):
+        if not _load_marketing_body_html(page).strip():
+            continue
+        url = f"{base}/{page['slug']}/"
+        desc = (page.get("description") or page.get("h1") or "").strip()
+        lines.append(f"- [{page.get('h1', page['slug'])}]({url}): {desc}")
+    lines.extend(["", "## Legal", f"- {LEGAL_BASE_URL}/requisites", f"- {LEGAL_BASE_URL}/public-offer", f"- {LEGAL_BASE_URL}/privacy"])
+    lines.append(f"\n# Compact index: {base}/llms.txt\n# AI policy: {base}/ai.txt\n")
+    return "\n".join(lines)
 
 
 @app.get("/llms.txt", response_class=Response)
@@ -3083,6 +3347,22 @@ async def llms_txt():
             "# Lab-Journal\n\n"
             "> Электронный лабораторный журнал. Канон: https://labjournal.tech\n"
         )
+    return Response(content=body, media_type="text/plain; charset=utf-8")
+
+
+@app.get("/llms-full.txt", response_class=Response)
+async def llms_full_txt():
+    return Response(content=_build_llms_full_txt(), media_type="text/plain; charset=utf-8")
+
+
+@app.get("/ai.txt", response_class=Response)
+async def ai_txt():
+    path = os.path.join(WEB_DIR, "ai.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            body = f.read()
+    except OSError:
+        body = f"# Lab-Journal\n\nPreferred source: {SITE_ORIGIN}/llms.txt\n"
     return Response(content=body, media_type="text/plain; charset=utf-8")
 
 
@@ -3137,6 +3417,7 @@ def _marketing_page_json_ld(page: dict) -> str:
                 "publisher": {"@id": org_id},
                 "about": {"@id": software_id},
                 "image": f"{SITE_ORIGIN}{BASE_PATH}/static/og-image.png",
+                "articleSection": "Сравнения",
                 "mainEntityOfPage": page_url,
                 "url": page_url,
                 "inLanguage": "ru",
@@ -3210,6 +3491,11 @@ def _guide_article_json_ld(article: dict) -> str:
     headline = article.get("h1") or article["title"]
     org_id = f"{SITE_ORIGIN}/#organization"
     software_id = f"{SITE_ORIGIN}{BASE_PATH}/#software"
+    hero = (article.get("hero_image") or "").strip()
+    if hero:
+        image_url = f"{SITE_ORIGIN}{BASE_PATH}/static/{hero}"
+    else:
+        image_url = f"{SITE_ORIGIN}{BASE_PATH}/static/og-image.png"
     data = {
         "@context": "https://schema.org",
         "@graph": [
@@ -3233,7 +3519,9 @@ def _guide_article_json_ld(article: dict) -> str:
                 "author": {"@id": org_id},
                 "publisher": {"@id": org_id},
                 "about": {"@id": software_id},
-                "image": f"{SITE_ORIGIN}{BASE_PATH}/static/og-image.png",
+                "image": image_url,
+                "articleSection": "Статьи",
+                "keywords": "лабораторный журнал, лабораторная работа, отчёт, электронный журнал",
                 "mainEntityOfPage": page_url,
                 "url": page_url,
                 "breadcrumb": {"@id": f"{page_url}#breadcrumb"},
@@ -3368,12 +3656,10 @@ async def guide_detail(request: Request, slug: str):
     )
 
 
-@app.get("/sravnenie-elektronnyh-laboratornyh-zhurnalov", response_class=HTMLResponse)
-@app.get("/sravnenie-elektronnyh-laboratornyh-zhurnalov/", response_class=HTMLResponse)
-async def marketing_eln_compare(request: Request):
-    page = _marketing_page_resolved("sravnenie-elektronnyh-laboratornyh-zhurnalov")
+def _marketing_page_response(request: Request, slug: str):
+    page = _marketing_page_resolved(slug)
     if not page or not (page.get("body_html") or "").strip():
-        return _not_found_response("/sravnenie-elektronnyh-laboratornyh-zhurnalov/")
+        return _not_found_response(f"/{slug}")
     return templates.TemplateResponse(
         request,
         "marketing_page.html",
@@ -3382,6 +3668,30 @@ async def marketing_eln_compare(request: Request):
             "page_json_ld": _marketing_page_json_ld(page),
         },
     )
+
+
+def _register_marketing_routes() -> None:
+    for slug in MARKETING_PAGES:
+        async def _view(request: Request, *, _slug: str = slug):
+            return _marketing_page_response(request, _slug)
+
+        app.add_api_route(
+            f"/{slug}",
+            _view,
+            methods=["GET"],
+            response_class=HTMLResponse,
+            include_in_schema=False,
+        )
+        app.add_api_route(
+            f"/{slug}/",
+            _view,
+            methods=["GET"],
+            response_class=HTMLResponse,
+            include_in_schema=False,
+        )
+
+
+_register_marketing_routes()
 
 @app.post("/api/labos-lead")
 async def api_labos_lead(request: Request, db: Session = Depends(get_db)):
