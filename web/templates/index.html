@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {% set seo_url = site_origin ~ base_path ~ '/' %}
-    {% set seo_title = 'Электронный лабораторный журнал онлайн — OCR, ИИ, отчёт DOCX | Lab-Journal' %}
-    {% set seo_desc = 'Lab-Journal — электронный лабораторный журнал для студентов: этапы опыта, OCR рукописи, ИИ-агент (Pro), выгрузка отчёта DOCX/PDF. Free 0 ₽; Pro 319 ₽/мес.' %}
+    {% set seo_title = 'Электронный лабораторный журнал онлайн — отчёт по лабораторной | Lab-Journal' %}
+    {% set seo_desc = 'Lab-Journal — лабораторный журнал для студентов: фото тетради в текст, протокол опыта, отчёт Word и PDF. Бесплатный старт без карты; Pro — помощь с лабораторной по вашим записям.' %}
     <title>{{ seo_title }}</title>
     <meta name="description" content="{{ seo_desc }}">
     <meta name="robots" content="index, follow, max-image-preview:large">
@@ -35,7 +35,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="{{ base_path }}/static/apple-touch-icon.png">
     <link rel="manifest" href="{{ base_path }}/static/site.webmanifest">
 
-    {% set schema_product_desc = 'Lab-Journal - электронный лабораторный журнал (ELN) для студентов и преподавателей с OCR записей и выгрузкой отчёта в DOCX и PDF.' %}
+    {% set schema_product_desc = 'Lab-Journal — электронный лабораторный журнал для студентов: записи опыта, фото тетради в текст, отчёт по лабораторной в DOCX и PDF.' %}
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -60,9 +60,9 @@
             "ELN Lab-Journal",
             "лабораторный журнал онлайн"
           ],
-          "description": "Электронный лабораторный журнал для студентов: OCR, ИИ-агент, отчёты DOCX/PDF.",
+          "description": "Электронный лабораторный журнал для студентов: протокол опыта, отчёт по лабораторной, выгрузка DOCX/PDF.",
           "inLanguage": "ru",
-          "keywords": "электронный лабораторный журнал, лабораторный журнал онлайн, ELN для студента",
+          "keywords": "электронный лабораторный журнал, лабораторный журнал онлайн, отчёт по лабораторной работе, оформление лабораторной",
           "publisher": { "@id": "{{ site_origin }}/#organization" }
         },
         {
@@ -80,7 +80,7 @@
           "publisher": { "@id": "{{ site_origin }}/#organization" },
           "featureList": [
             "Ведение этапов, протоколов и результатов эксперимента",
-            "Распознавание рукописных записей и фото приборов (OCR)",
+            "Фото тетради и приборов — текст в журнал",
             "ИИ-чат по эксперименту (Pro)",
             "Экспорт отчётов в DOCX и PDF",
             "Презентация из отчёта (PPTX — Pro; PDF)",
