@@ -1385,7 +1385,10 @@
         .usp-panel-title span{display:block;color:#8b93a0;font-size:.78rem;margin-top:.15rem}
         .usp-chip{font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;padding:.32rem .7rem;border-radius:999px;background:rgba(29,35,46,.045);border:1px solid rgba(29,35,46,.13);color:#5c6570;white-space:nowrap}
         .usp-chip.accent{color:#0e7490;border-color:rgba(14,116,144,.3);background:rgba(14,116,144,.07)}
-        .usp-photo{position:relative;border-radius:1rem;overflow:hidden;aspect-ratio:4/3;border:1px solid rgba(0,0,0,.14);background:radial-gradient(130% 130% at 18% 0%,#17202e 0%,#0b101a 55%,#05070c 100%);box-shadow:0 26px 50px -30px rgba(29,35,46,.6),inset 0 0 0 1px rgba(255,255,255,.05)}
+        .usp-photo{position:relative;border-radius:1rem;overflow:hidden;aspect-ratio:4/3;border:1px solid rgba(0,0,0,.14);background:#0b101a;box-shadow:0 26px 50px -30px rgba(29,35,46,.6),inset 0 0 0 1px rgba(255,255,255,.05)}
+        .usp-photo-img{width:100%;height:100%;object-fit:cover;display:block;vertical-align:middle}
+        .usp-page--photo{padding:0;overflow:hidden;min-height:0;aspect-ratio:3/4;max-height:min(420px,52vw)}
+        .usp-page-img{width:100%;height:100%;object-fit:cover;display:block}
         .usp-ruled{position:absolute;inset:0;padding:1.2rem 1.4rem;display:flex;flex-direction:column;gap:.65rem;justify-content:flex-start}
         .usp-hl{font-family:Georgia,'Times New Roman',serif;font-style:italic;color:rgba(255,255,255,.68);font-size:.95rem;line-height:1.45;text-shadow:0 1px 2px rgba(0,0,0,.45)}
         .usp-hl small{color:rgba(255,255,255,.4);font-size:.8rem;letter-spacing:.02em}
@@ -1467,14 +1470,15 @@
                     <div class="usp-photo">
                         <span class="usp-corner tl"></span>
                         <span class="usp-corner br"></span>
-                        <div class="usp-ruled">
-                            <span class="usp-hl"><small>12.03 · опыт № 4</small></span>
-                            <span class="usp-hl">1. Взвесили 2,50 г NaCl…</span>
-                            <span class="usp-hl">2. рН довели до 7,4</span>
-                            <span class="usp-hl">3. Инкубация 37°C, 30 мин</span>
-                            <span class="usp-hl">4. ОД600 → 0,452</span>
-                            <span class="usp-hl"><small>…и фото прибора с данными</small></span>
-                        </div>
+                        <img
+                            class="usp-photo-img"
+                            src="{{ base_path }}/static/landing-demo-notebook-photo.jpg"
+                            width="1280"
+                            height="960"
+                            alt="Фото лабораторной тетради: рукописные записи опыта № 4 и показания прибора"
+                            loading="lazy"
+                            decoding="async"
+                        >
                     </div>
                 </div>
 
@@ -1499,16 +1503,16 @@
                             <span class="usp-chip accent">PDF</span>
                         </div>
                     </div>
-                    <div class="usp-page">
-                        <p class="usp-demo-title" role="presentation">Лабораторная работа № 4</p>
-                        <p class="sub">Кинетика роста культуры E. coli</p>
-                        <div class="usp-row"><span class="k">Объект</span><span class="v">E. coli, штамм K-12</span></div>
-                        <div class="usp-row"><span class="k">Цель</span><span class="v">оценить лог-фазу роста</span></div>
-                        <table class="usp-table">
-                            <tr><td>t, мин</td><td>0</td><td>30</td><td>60</td></tr>
-                            <tr><td>ОД600</td><td>0,12</td><td>0,45</td><td>0,88</td></tr>
-                        </table>
-                        <div class="usp-row"><span class="k">Вывод</span><span class="v">лог-фаза завершается к 60-й минуте</span></div>
+                    <div class="usp-page usp-page--photo">
+                        <img
+                            class="usp-page-img"
+                            src="{{ base_path }}/static/landing-demo-report-doc.jpg"
+                            width="960"
+                            height="1280"
+                            alt="Готовый отчёт по лабораторной № 4: таблица ОД600 и вывод по росту E. coli"
+                            loading="lazy"
+                            decoding="async"
+                        >
                     </div>
                 </div>
             </div>
