@@ -1,4 +1,5 @@
 import io
+from itertools import islice
 import os
 from pathlib import Path
 import struct
@@ -26,6 +27,45 @@ def _font(size: int, bold: bool = False):
     raise RuntimeError("Не найден шрифт для QR-этикетки.")
 
 
+def _wrap_label_text(value, font, width):
+    line = ""
+    for word in value.split():
+        candidate = f"{line} {word}" if line else word
+        if font.getlength(candidate) <= width:
+            line = candidate
+            continue
+        if line:
+            yield line
+        while font.getlength(word) > width:
+            end = 1
+            while end < len(word) and font.getlength(word[:end + 1]) <= width:
+                end += 1
+            yield word[:end]
+            word = word[end:]
+        line = word
+    if line:
+        yield line
+
+
+def _fit_label_text(value, font, minimum_size, width, height, max_lines=None):
+    for size in range(font.size, minimum_size - 1, -1):
+        candidate = font if size == font.size else font.font_variant(size=size)
+        line_height = sum(candidate.getmetrics())
+        limit = height // line_height
+        if max_lines is not None:
+            limit = min(limit, max_lines)
+        lines = list(islice(_wrap_label_text(value, candidate, width), limit + 1))
+        if len(lines) <= limit:
+            return candidate, lines
+    lines = lines[:limit]
+    if lines:
+        last_line = lines[-1]
+        while last_line and candidate.getlength(last_line.rstrip() + "…") > width:
+            last_line = last_line[:-1]
+        lines[-1] = last_line.rstrip() + "…"
+    return candidate, lines
+
+
 def _label_bitmap(url: str, name: str, caption: str, dpi: int, *, width_mm: int, height_mm: int):
     def dots(mm):
         return round(mm * dpi / 25.4)
@@ -50,27 +90,19 @@ def _label_bitmap(url: str, name: str, caption: str, dpi: int, *, width_mm: int,
     text_x = qr_x + side + padding if landscape else padding
     text_width = width - text_x - padding
     y = padding if landscape else qr_y + side + dots(1)
-    for value, font, lines in ((name, _font(dots(3.4), True), 2), (caption, _font(dots(2.5)), 1)):
+    space = height - padding - y
+    caption_font, caption_lines = _fit_label_text(caption, _font(dots(2.5)), dots(1.7), text_width, space, 1)
+    gap = dots(1) if caption_lines and name.strip() else 0
+    reserved = sum(caption_font.getmetrics()) if caption_lines else 0
+    name_font, name_lines = _fit_label_text(name, _font(dots(3.4), True), dots(1.7),
+                                           text_width, max(0, space - reserved - gap))
+    for font, lines in ((name_font, name_lines), (caption_font, caption_lines)):
         ascent, descent = font.getmetrics()
-        remaining = " ".join(value.split())
-        for index in range(lines):
-            if not remaining or y + ascent + descent > height:
-                break
-            if draw.textlength(remaining, font=font) > text_width:
-                count = 0
-                suffix = "…" if index == lines - 1 else ""
-                while count < len(remaining) and draw.textlength(remaining[:count + 1] + suffix, font=font) <= text_width:
-                    count += 1
-                if not suffix and " " in remaining[:count]:
-                    count = remaining.rfind(" ", 0, count)
-                line = remaining[:count].rstrip() + suffix
-                remaining = remaining[count:].lstrip()
-            else:
-                line, remaining = remaining, ""
+        for line in lines:
             anchor_x = text_x if landscape else width // 2
             draw.text((anchor_x, y + ascent), line, font=font, fill=0, anchor="ls" if landscape else "ms")
             y += ascent + descent
-        y += dots(1)
+        y += gap if lines else 0
     return image.point(lambda pixel: 255 if pixel >= 160 else 0, "1")
 
 

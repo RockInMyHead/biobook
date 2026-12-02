@@ -394,7 +394,7 @@ def _inventory_return_path(value: str) -> str:
 def path_is_public(path: str) -> bool:
     if path in _PRINT_AGENT_PATHS:
         return True
-    if re.fullmatch(r"/inventory/equipment/[a-zA-Z0-9_-]{1,80}", path):
+    if _inventory_return_path(f"{BASE_PATH}{path}"):
         return True
     if path in (
         "/",
@@ -5627,12 +5627,13 @@ INVENTORY_KINDS = {
     "reagent": "Реактив",
     "consumable": "Расходный материал",
 }
+INVENTORY_STOCK_MODELS = {"reagent": ReagentDB, "consumable": ConsumableDB}
 
 
 def _inventory_object(db: Session, request: Request, kind: str, item_id: str):
     if kind == "equipment":
         return _equipment_for_user(db, request, item_id)
-    model = {"reagent": ReagentDB, "consumable": ConsumableDB}.get(kind)
+    model = INVENTORY_STOCK_MODELS.get(kind)
     if model is not None:
         item = db.get(model, item_id)
         if item and item.user_id == _active_username(request):
@@ -5669,27 +5670,31 @@ def equipment_qr_visibility(
 
 @app.get("/inventory/{kind}/{item_id}", response_class=HTMLResponse)
 async def inventory_card(request: Request, kind: str, item_id: str, db: Session = Depends(get_db)):
+    user = get_session_username(request)
     qr_visibility_token = ""
     if kind == "equipment":
-        user = get_session_username(request)
         item = db.get(EquipmentDB, item_id)
         can_view = item and user and (item.owner_id == user or _can_chat(db, user, item.owner_id))
         if not can_view:
-            shared = bool(item and item.qr_description_public)
-            next_path = _inventory_return_path(f"{BASE_PATH}/inventory/equipment/{item_id}")
-            login_query = urlencode({"next": next_path})
-            return templates.TemplateResponse(request, "equipment_scan.html", {
-                "name": item.name if shared else None,
-                "description": item.description if shared else None,
-                "shared": shared, "sign_in": "" if user else f"{BASE_PATH}/login?{login_query}",
-            }, status_code=200 if shared or not user else 404, headers={"Cache-Control": "private, no-store"})
+            description_shared = bool(item and item.qr_description_public)
+            return _inventory_scan_page(
+                request, kind, item_id, user, item if user or description_shared else None,
+                description=(item.description or "") if description_shared else None,
+            )
         if item.owner_id == user:
             qr_visibility_token = _equipment_qr_visibility_token(request, item_id)
         status = {"available": "Доступно", "in_use": "Используется", "maintenance": "На обслуживании"}
         fields = [("Описание", item.description), ("Владелец", item.owner_id), ("Статус", status.get(item.status))]
         back_path = "/equipment"
     else:
-        item = _inventory_object(db, request, kind, item_id)
+        model = INVENTORY_STOCK_MODELS.get(kind)
+        if model is None:
+            return _not_found_response(request.url.path)
+        item = db.get(model, item_id)
+        if not item or not user or item.user_id != user:
+            demo_reagent = bool(kind == "reagent" and item_id == "demo-dye"
+                                and item and item.user_id == "biolab-demo")
+            return _inventory_scan_page(request, kind, item_id, user, item if user or demo_reagent else None)
         fields = [("Категория", item.category), ("Остаток", f"{item.amount} {item.unit}"),
                   ("Минимальный остаток", f"{item.min_amount} {item.unit}"), ("Местоположение", item.location),
                   ("Поставщик", item.supplier)]
@@ -5699,12 +5704,24 @@ async def inventory_card(request: Request, kind: str, item_id: str, db: Session 
             fields.append(("Комментарий", item.comment))
         back_path = "/reagents?tab=consumables" if kind == "consumable" else "/reagents"
     return templates.TemplateResponse(request, "inventory_card.html", {
-        "user": _active_username(request), "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
+        "user": user, "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
         "fields": fields, "back_path": back_path, "qr_target": _inventory_target(kind, item.id),
         "qr_visibility_token": qr_visibility_token,
         "bridge_release": PRINT_BRIDGE_RELEASE_URL,
         "active_page": "equipment" if kind == "equipment" else "reagents",
     }, headers={"Cache-Control": "private, no-store"})
+
+
+def _inventory_scan_page(request, kind, item_id, user, item, description=None):
+    next_path = _inventory_return_path(f"{BASE_PATH}/inventory/{kind}/{item_id}")
+    login_query = urlencode({"next": next_path})
+    return templates.TemplateResponse(request, "inventory_scan.html", {
+        "name": item.name if item else None,
+        "kind_name": INVENTORY_KINDS[kind],
+        "description": description,
+        "visible": item is not None,
+        "sign_in": "" if user else f"{BASE_PATH}/login?{login_query}",
+    }, status_code=200 if item or not user else 404, headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/api/inventory/{kind}/{item_id}/qr")

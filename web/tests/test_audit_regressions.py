@@ -375,14 +375,13 @@ class AuditRegressions(unittest.TestCase):
             card = self.prefix + f"/inventory/{kind}/{item}"
             code = self.prefix + f"/api/inventory/{kind}/{item}/qr"
             sign_in = guest.get(card, follow_redirects=False)
-            if kind == "equipment":
-                self.assertEqual(200, sign_in.status_code)
-                self.assertIn("Войти в Lab-Journal", sign_in.text)
-            else:
-                self.assertEqual(302, sign_in.status_code)
-                self.assertIn("name=\"next\"", guest.get(sign_in.headers["location"]).text)
+            self.assertEqual(200, sign_in.status_code)
+            self.assertIn("Войти в Lab-Journal", sign_in.text)
             self.assertEqual(401, guest.get(code).status_code)
-            self.assertEqual(404, outsider.get(card).status_code)
+            preview = outsider.get(card, params={"user": "owner"})
+            self.assertEqual(200, preview.status_code)
+            self.assertIn("text/html", preview.headers["content-type"])
+            self.assertNotIn("Термопринтер по USB", preview.text)
             self.assertEqual(404, outsider.get(code).status_code)
             self.assertEqual(404, outsider.get(card + "/print").status_code)
             for path in (card, card + "/print"):
@@ -403,6 +402,39 @@ class AuditRegressions(unittest.TestCase):
             "username": "owner", "password": self.password, "next": "//example.test/",
         })
         self.assertTrue(bad.headers["location"].startswith(self.prefix + "/dashboard"))
+
+    def test_scanned_reagent_displays_its_full_name_across_accounts(self):
+        from PIL import ImageDraw
+        from services.inventory_labels import inventory_label
+
+        name = "Эталон пищевого красителя"
+        card = self.prefix + "/inventory/reagent/demo-dye?user=gavrilovmaster"
+        with self.m.SessionLocal.begin() as db:
+            db.add(self.m.ReagentDB(id="demo-dye", user_id="biolab-demo", name=name,
+                                    location="Закрытая ячейка", concentration="Внутренняя запись"))
+        for reader in (self.request(), self.request("observer")):
+            page = reader.get(card)
+            self.assertEqual(200, page.status_code)
+            self.assertIn(f"<h1>{name}</h1>", page.text)
+            self.assertNotIn("Закрытая ячейка", page.text)
+            self.assertNotIn("Внутренняя запись", page.text)
+            self.assertNotIn("Термопринтер по USB", page.text)
+
+        lines = []
+        draw_text = ImageDraw.ImageDraw.text
+
+        def capture(draw, position, value, **kwargs):
+            lines.append(value)
+            return draw_text(draw, position, value, **kwargs)
+
+        for dpi in (203, 300):
+            for output in ("png", "tspl"):
+                lines.clear()
+                with mock.patch.object(ImageDraw.ImageDraw, "text", capture):
+                    inventory_label("https://labjournal.tech/inventory/reagent/demo-dye",
+                                    name, "Реактив · demo-dye", output, dpi, 60, 30)
+                self.assertEqual(name, " ".join(lines[:-1]))
+                self.assertEqual("Реактив · demo-dye", lines[-1])
 
     def test_equipment_qr_discloses_description_only_after_owner_enables_it(self):
         import re

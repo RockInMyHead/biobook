@@ -24,9 +24,9 @@
             <input type="hidden" name="visibility" value="{{ 'private' if item.qr_description_public else 'public' }}">
             <p class="text-sm mb-2" style="color: var(--text-secondary);">
                 {% if item.qr_description_public %}
-                Название и описание доступны всем, у кого есть QR-код или ссылка.
+                Название и описание доступны по QR-коду без входа.
                 {% else %}
-                Можно открыть название и описание для всех, у кого есть QR-код или ссылка.
+                Можно открыть описание по QR-коду для посетителей без входа.
                 {% endif %}
             </p>
             <button type="submit" class="px-3 py-2.5 rounded-full border text-sm" style="border-color: var(--glass-border); color: var(--text-accent);">

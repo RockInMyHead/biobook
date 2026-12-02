@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <title>{{ name or 'Карточка оборудования' }} | Lab-Journal</title>
+    <title>{{ name or 'Карточка объекта' }} | Lab-Journal</title>
     <link rel="icon" href="{{ base_path }}/static/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="{{ base_path }}/static/styles.css?v=20261126-mobile">
     <style>
@@ -22,15 +22,17 @@
     <main class="scan-shell">
         <p class="scan-brand">Lab-Journal</p>
         <article class="scan-card">
-            <h1>{{ name or 'Карточка оборудования' }}</h1>
-            {% if shared %}
-            <h2>Описание оборудования</h2>
+            <h1>{{ name or 'Карточка объекта' }}</h1>
+            {% if visible %}
+            <h2>{{ kind_name }}</h2>
+            {% if description is not none %}
             <p class="scan-description">{{ description or 'Описание пока не добавлено.' }}</p>
+            {% endif %}
             {% elif sign_in %}
             <p>Войдите в Lab-Journal, чтобы открыть карточку, если у вас есть доступ.</p>
             <a class="scan-sign-in" href="{{ sign_in }}">Войти в Lab-Journal</a>
             {% else %}
-            <p>Карточка недоступна. Уточните доступ у владельца оборудования.</p>
+            <p>Карточка не найдена. Уточните ссылку у владельца.</p>
             {% endif %}
         </article>
     </main>
