@@ -81,6 +81,35 @@ AI_API_URL = os.environ.get("AI_API_URL", "")
 AI_CHAT_MODEL = os.environ.get("AI_CHAT_MODEL", "")
 AI_CODE_MODEL = os.environ.get("AI_CODE_MODEL", "")
 AI_HTTP_PROXY = os.environ.get("AI_HTTP_PROXY", "").strip()
+YOOKASSA_API_HOST = "api.yookassa.ru"
+_NO_PROXY_DEFAULT = f"{YOOKASSA_API_HOST},127.0.0.1,localhost,::1"
+
+
+def outbound_proxy_url() -> str:
+    """Shared outbound proxy for AI, OCR, Telegram, OAuth, etc. (not YooKassa)."""
+    return (
+        AI_HTTP_PROXY
+        or os.environ.get("HTTPS_PROXY", "").strip()
+        or os.environ.get("HTTP_PROXY", "").strip()
+    )
+
+
+def ai_http_client(timeout: float = 60.0) -> httpx.AsyncClient:
+    kwargs: dict = {"timeout": timeout, "trust_env": True}
+    proxy = outbound_proxy_url()
+    if proxy:
+        kwargs["proxy"] = proxy
+    return httpx.AsyncClient(**kwargs)
+
+
+def outbound_sync_http_client(timeout: float = 30.0) -> httpx.Client:
+    kwargs: dict = {"timeout": timeout, "trust_env": True}
+    proxy = outbound_proxy_url()
+    if proxy:
+        kwargs["proxy"] = proxy
+    return httpx.Client(**kwargs)
+
+
 # Prefer dedicated OCR key. Do not fall back to DeepSeek/chat keys for OpenRouter vision.
 _OCR_KEY_RAW = (os.environ.get("OCR_API_KEY", "") or "").strip()
 _OCR_URL_RAW = (os.environ.get("OCR_API_URL", "") or "").strip()
@@ -191,13 +220,6 @@ def _ocr_prepare_image_data_url(image_data_url: str) -> str:
         return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
     except Exception:
         return image_data_url
-
-
-def ai_http_client(timeout: float = 60.0) -> httpx.AsyncClient:
-    kwargs: dict = {"timeout": timeout}
-    if AI_HTTP_PROXY:
-        kwargs["proxy"] = AI_HTTP_PROXY
-    return httpx.AsyncClient(**kwargs)
 
 
 def format_ai_request_error(exc: Exception) -> str:
@@ -1192,9 +1214,10 @@ def _tg_api(method: str, payload: dict | None = None, *, timeout: float = 25.0) 
     if not TG_BOT_TOKEN:
         return {"ok": False}, {**details, "reason": "Токен бота не задан"}
     url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/{method}"
-    kwargs: dict = {"timeout": timeout}
-    if TG_HTTP_PROXY:
-        kwargs["proxy"] = TG_HTTP_PROXY
+    kwargs: dict = {"timeout": timeout, "trust_env": True}
+    proxy = TG_HTTP_PROXY or outbound_proxy_url()
+    if proxy:
+        kwargs["proxy"] = proxy
     try:
         with httpx.Client(**kwargs) as client:
             if payload is None:
@@ -1580,7 +1603,8 @@ def _yookassa_request(method: str, path: str, *, json_body: dict | None = None, 
     headers = {"Content-Type": "application/json"}
     if idempotence_key:
         headers["Idempotence-Key"] = idempotence_key
-    with httpx.Client(timeout=30.0, trust_env=False) as client:
+    # YooKassa — только прямое соединение, без HTTP_PROXY/HTTPS_PROXY.
+    with httpx.Client(timeout=30.0, trust_env=False, proxy=None) as client:
         resp = client.request(
             method,
             url,
@@ -4108,7 +4132,7 @@ async def auth_yandex_callback(
         return RedirectResponse(url=f"{BASE_PATH}/login?error=YandexAuthFailed", status_code=302)
 
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with ai_http_client(timeout=20.0) as client:
             token_resp = await client.post(
                 "https://oauth.yandex.ru/token",
                 data={

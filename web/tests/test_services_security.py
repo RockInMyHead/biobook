@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from services.experiment_graph import ExperimentGraphScopePolicy
@@ -10,6 +11,36 @@ from services.yookassa_webhook import YooKassaWebhookService
 
 
 class ServiceSecurityTests(unittest.TestCase):
+    def test_yookassa_api_client_ignores_proxy_env(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import app as m
+
+        with mock.patch.dict(
+            os.environ,
+            {"HTTP_PROXY": "http://proxy.invalid:8000", "HTTPS_PROXY": "http://proxy.invalid:8000"},
+            clear=False,
+        ):
+            with mock.patch.object(m.httpx, "Client") as client_ctor:
+                client_ctor.return_value.__enter__ = mock.Mock(
+                    return_value=mock.Mock(
+                        request=mock.Mock(
+                            return_value=mock.Mock(
+                                status_code=200,
+                                json=mock.Mock(return_value={"id": "pay_x", "status": "pending"}),
+                            )
+                        )
+                    )
+                )
+                client_ctor.return_value.__exit__ = mock.Mock(return_value=False)
+                try:
+                    m._yookassa_request("GET", "/payments/pay_x")
+                except Exception:
+                    pass
+                if client_ctor.called:
+                    _, kwargs = client_ctor.call_args
+                    self.assertFalse(kwargs.get("trust_env", True))
+                    self.assertIsNone(kwargs.get("proxy"))
+
     def test_yookassa_webhook_skips_when_api_fetch_fails(self):
         db = mock.Mock()
         apply = mock.Mock()

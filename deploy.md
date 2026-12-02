@@ -93,11 +93,14 @@ EMAIL_VERIFY_TTL_HOURS=48
 OCR_API_KEY=sk-or-v1-...
 OCR_API_URL=https://openrouter.ai/api/v1/chat/completions
 OCR_VISION_MODEL=qwen/qwen-2.5-vl-7b-instruct
+HTTP_PROXY=http://USER:PASS@HOST:PORT
+HTTPS_PROXY=http://USER:PASS@HOST:PORT
+NO_PROXY=api.yookassa.ru,127.0.0.1,localhost,::1
 AI_HTTP_PROXY=http://USER:PASS@HOST:PORT
 TG_HTTP_PROXY=http://USER:PASS@HOST:PORT
 ```
 
-`AI_HTTP_PROXY` используют OCR и ИИ-чат; `TG_HTTP_PROXY` — long-polling Telegram (если пусто, подставляется `AI_HTTP_PROXY`). Глобальные `HTTP_PROXY`/`HTTPS_PROXY` в env не задавайте без `NO_PROXY=api.yookassa.ru` — ЮKassa ходит в API напрямую (`trust_env=False`). После изменений: `sudo systemctl restart biobook`.
+Исходящий трафик (OCR, ИИ, Telegram, OAuth Яндекс, Whisper) идёт через прокси (`HTTP_PROXY` / `AI_HTTP_PROXY`). **ЮKassa** в коде всегда **без прокси** (`trust_env=False`). `NO_PROXY` — для curl/утилит и как подстраховка; на `biobook` для `api.yookassa.ru` главное — отдельный httpx-клиент. После изменений: `sudo systemctl restart biobook`.
 
 ## Журнал Telegram-бота
 
