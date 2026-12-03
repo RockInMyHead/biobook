@@ -3160,6 +3160,20 @@ GUIDE_ARTICLES: dict[str, dict] = {
         "hero_image": "guide-oformlenie-hero.jpg",
         "body_html": "",
     },
+    "kak-rasschitat-padenie-bitkoina-v-sisteme": {
+        "slug": "kak-rasschitat-padenie-bitkoina-v-sisteme",
+        "h1": "Как рассчитать падение биткоина",
+        "h1_em": "в учётной системе и таблице",
+        "kicker": "// Расчёты и данные",
+        "seo_title": "Как рассчитать падение биткоина: формула %, просадка, таблица",
+        "title": "Как рассчитать падение биткоина в системе",
+        "description": "Процент падения BTC, просадка от максимума, таблица в Excel и оформление расчёта. Формулы, пример и типичные ошибки. Учебный материал, не инвестиционный совет.",
+        "published": "2026-12-03",
+        "updated": "2026-12-03",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-bitkoin-padenie-raschet-hero.jpg",
+        "body_html": "",
+    },
 }
 
 
