@@ -269,7 +269,9 @@
     <header class="guide-hero">
         <img src="{{ hero_src }}" width="1280" height="720" alt="" decoding="async" fetchpriority="high">
         <div class="guide-hero-inner">
+            {% if not article.get('hide_kicker') %}
             <p class="guide-kicker">{{ article.kicker|default('// Статья Lab-Journal') }}</p>
+            {% endif %}
             <h1>{{ article.h1 }}{% if article.h1_em %}{% if not article.h1_em_plain %}: {% endif %}<br><em>{{ article.h1_em }}</em>{% endif %}</h1>
             <p class="guide-lead">{{ article.description }}</p>
             <p class="guide-meta">
