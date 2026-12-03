@@ -1,0 +1,43 @@
+<p><strong>Кратко.</strong> <strong>Lab-Journal</strong> изначально про лабораторию — но его сила в том, что это <strong>журнал расчётов</strong>: этапы, таблицы, фото/скрин, Python, история версий и экспорт отчёта. Криптовалютное «падение» в учёбе — такая же цепочка: <em>данные → формула → график → вывод</em>. Ниже — шаблон работы и формулы, которые уже разобраны в серии статей.</p>
+
+<h2 id="why">Почему журнал, а не только Excel</h2>
+<ul>
+<li><strong>Воспроизводимость:</strong> видно, откуда взяли P<sub>0</sub> и P<sub>1</sub>.</li>
+<li><strong>Код рядом с текстом:</strong> ячейка Python считает MDD, σ, ρ — как в инженерной лабе.</li>
+<li><strong>Версии:</strong> исправили формулу — история этапа сохранена.</li>
+<li><strong>Отчёт:</strong> один клик DOCX/PDF для курсовой или внутреннего мемо (не для трейдинга).</li>
+</ul>
+
+<h2 id="template">Шаблон «лабораторной» по падению крипты</h2>
+<ol>
+<li><strong>Цель:</strong> оценить падение BTC за неделю и Max Drawdown.</li>
+<li><strong>Данные:</strong> CSV, источник, таймзона.</li>
+<li><strong>Расчёты:</strong> Δ%, MDD, при желании g<sub>t</sub> и σ.</li>
+<li><strong>График:</strong> цена и DD<sub>t</sub> (скрин или описание).</li>
+<li><strong>Вывод:</strong> одно предложение с числом.</li>
+</ol>
+
+<h2 id="formula-pack">Пакет формул (шпаргалка)</h2>
+<ul>
+<li>Δ%: (P<sub>1</sub>−P<sub>0</sub>)/P<sub>0</sub>·100</li>
+<li>Цепочка: ∏(1+r<sub>i</sub>)−1</li>
+<li>MDD: min (P<sub>t</sub>−H<sub>t</sub>)/H<sub>t</sub></li>
+<li>Лог: g = ln(P<sub>1</sub>/P<sub>0</sub>)</li>
+<li>σ: std(g)·√T</li>
+<li>β: Cov(r<sub>A</sub>,r<sub>B</sub>)/Var(r<sub>B</sub>)</li>
+</ul>
+
+<h2 id="series">Серия статей</h2>
+<ul>
+<li><a href="/guides/kak-rasschitat-padenie-bitkoina-v-sisteme/">Падение биткоина в системе</a></li>
+<li><a href="/guides/padenie-kriptovalyut-formula-procenta/">Формула процента</a></li>
+<li><a href="/guides/maksimalnaya-prosadka-kriptovalyut-raschet/">Максимальная просадка</a></li>
+<li><a href="/guides/log-dohodnost-padenie-kripta/">Лог-доходность</a></li>
+<li><a href="/guides/volatilnost-i-padenie-kripto/">Волатильность</a></li>
+<li><a href="/guides/korrelyaciya-padeniya-btc-altcoin/">Корреляция BTC и альтов</a></li>
+</ul>
+
+<p>Технические лабораторные по физике: <a href="/guides/kak-vesti-laboratornyy-zhurnal/">как вести лабораторный журнал</a>.</p>
+
+<p class="cta-inline"><a href="/login?mode=register"><strong>Создать журнал</strong></a> · <a href="/guides/">Все статьи</a> · <a href="/#ceny">Тарифы</a></p>
+<p><em>Учебные материалы. Lab-Journal не торгует криптовалютами.</em></p>

@@ -1,0 +1,32 @@
+<p><strong>Кратко.</strong> <strong>Максимальная просадка (Max Drawdown, MDD)</strong> — главная «жёсткая» метрика падения: насколько глубоко рынок уходил от пика до дна внутри окна. Ниже — определение, рекуррентная формула для Excel/Python и как вести расчёт в Lab-Journal как лабораторную работу по данным.</p>
+
+<h2 id="def">Определение</h2>
+<p>Для ряда цен P<sub>t</sub>, t = 1…T:</p>
+<p><strong>H<sub>t</sub> = max<sub>1 ≤ s ≤ t</sub> P<sub>s</sub></strong> — бегущий максимум (high-water mark).</p>
+<p><strong>DD<sub>t</sub> = (P<sub>t</sub> − H<sub>t</sub>) / H<sub>t</sub></strong> &nbsp;(≤ 0).</p>
+<p><strong>MDD = min<sub>t</sub> DD<sub>t</sub></strong> — самое глубокое падение от локального пика в окне (в долях; в % умножьте на 100).</p>
+
+<h2 id="example">Числовой пример</h2>
+<p>Пик H = 100 000, дно P = 68 000 → DD = (68 000 − 100 000) / 100 000 = <strong>−32%</strong>. MDD по окну не хуже этого, если дна глубже не было.</p>
+
+<h2 id="python">Код в Lab-Journal (Python)</h2>
+<pre><code>import numpy as np
+prices = np.array([92000, 98000, 85000, 71000, 82000])
+peak = np.maximum.accumulate(prices)
+dd = (prices - peak) / peak
+mdd = dd.min()
+print(f"MDD = {100*mdd:.2f}%")</code></pre>
+<p>Ячейка в журнале = воспроизводимость: преподаватель или коллега пересчитает одним кликом, как в физической лабораторной.</p>
+
+<h2 id="excel">Excel</h2>
+<p>Столбец A — дата, B — цена. C: <code>=B2</code>, далее <code>=MAX(C1,B3)</code>. D: <code>=(B3-C3)/C3</code>. MDD: <code>=MIN(D:D)</code>.</p>
+
+<h2 id="links">Связанные темы</h2>
+<ul>
+<li><a href="/guides/padenie-kriptovalyut-formula-procenta/">формула процента падения</a></li>
+<li><a href="/guides/log-dohodnost-padenie-kripta/">лог-доходность</a></li>
+<li><a href="/guides/laboratornyy-zhurnal-i-matematika-kripta/">журнал и математика крипты</a></li>
+</ul>
+
+<p class="cta-inline"><a href="/login?mode=register"><strong>Создать журнал</strong></a></p>
+<p><em>Не финансовый совет.</em></p>

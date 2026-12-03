@@ -1,0 +1,33 @@
+<p><strong>Кратко.</strong> Когда падает BTC, альткоины часто падают <strong>сильнее</strong> — это видно в корреляции доходностей и в β к биткоину. Ниже — Pearson, ковариация, β и оформление в таблице / Lab-Journal.</p>
+
+<h2 id="returns">Доходности</h2>
+<p>r<sub>B,t</sub> = P<sub>B,t</sub>/P<sub>B,t−1</sub> − 1, &nbsp; r<sub>A,t</sub> — для альткоина.</p>
+
+<h2 id="pearson">Корреляция Пирсона</h2>
+<p><strong>ρ = Cov(r<sub>A</sub>, r<sub>B</sub>) / (σ<sub>A</sub> · σ<sub>B</sub>)</strong></p>
+<p><strong>Cov</strong> = (1/(n−1))∑(r<sub>A,i</sub>−r̄<sub>A</sub>)(r<sub>B,i</sub>−r̄<sub>B</sub>).</p>
+<p>В дни падения BTC (r<sub>B</sub>&lt;0) часто ρ≈0,7…0,95 на крупных альтах — цифра зависит от окна.</p>
+
+<h2 id="beta">Бета к BTC</h2>
+<p><strong>β<sub>A|B</sub> = Cov(r<sub>A</sub>, r<sub>B</sub>) / Var(r<sub>B</sub>)</strong></p>
+<p>Интерпретация: при падении BTC на 1% альт в среднем даёт β·(−1%) — при β=1,3 около −1,3% <em>в линейной регрессии</em> (учебная модель).</p>
+
+<h2 id="matrix">Матрица в отчёте</h2>
+<table>
+<thead><tr><th>Пара</th><th>ρ (30д)</th><th>β</th></tr></thead>
+<tbody>
+<tr><td>ETH/BTC</td><td>0,82</td><td>1,15</td></tr>
+<tr><td>SOL/BTC</td><td>0,78</td><td>1,42</td></tr>
+</tbody>
+</table>
+<p>Числа демонстрационные — в работе подставьте свои ряды.</p>
+
+<h2 id="eln">Lab-Journal + numpy</h2>
+<pre><code>import numpy as np
+rb, ra = np.array(rb_list), np.array(ra_list)
+cov = np.cov(ra, rb, ddof=1)[0,1]
+beta = cov / np.var(rb, ddof=1)
+rho = np.corrcoef(ra, rb)[0,1]</code></pre>
+<p>Идеально для «лабораторной по данным»: гипотеза → расчёт → вывод. Хаб: <a href="/guides/laboratornyy-zhurnal-i-matematika-kripta/">журнал и математика крипты</a>.</p>
+
+<p class="cta-inline"><a href="/login?mode=register"><strong>Создать журнал</strong></a></p>

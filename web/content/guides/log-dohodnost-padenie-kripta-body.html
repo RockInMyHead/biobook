@@ -1,0 +1,26 @@
+<p><strong>Кратко.</strong> Профессиональная аналитика падений чаще опирается на <strong>логарифмическую доходность</strong>: она симметрична, плюсу и минусу складываются естественно, а дисперсия стабильнее. Формулы ниже — то, что пишут в курсовых по финансам и в коде бэктестов.</p>
+
+<h2 id="log-ret">Лог-доходность за шаг</h2>
+<p><strong>g<sub>t</sub> = ln(P<sub>t</sub> / P<sub>t−1</sub>)</strong></p>
+<p>Падение: g<sub>t</sub> &lt; 0. В процентах часто пишут 100·g<sub>t</sub>, но помните: это аппроксимация для малых |g|.</p>
+
+<h2 id="sum">Совокупное падение за n периодов</h2>
+<p><strong>G = ∑<sub>t=1</sub><sup>n</sup> g<sub>t</sub> = ln(P<sub>n</sub> / P<sub>0</sub>)</strong></p>
+<p>Мультипликативный итог: <strong>P<sub>n</sub>/P<sub>0</sub> = e<sup>G</sup></strong>. При G = −0,223 → цена умножилась на e<sup>−0,223</sup> ≈ 0,80 (−20%).</p>
+
+<h2 id="vs-arith">Лог vs арифметика</h2>
+<table>
+<thead><tr><th></th><th>Арифметика r</th><th>Лог g</th></tr></thead>
+<tbody>
+<tr><td>Сумма периодов</td><td>Только ∏(1+r)−1</td><td>Простая сумма g</td></tr>
+<tr><td>Симметрия ±x%</td><td>Нет</td><td>Почти да для малых x</td></tr></tbody>
+</table>
+
+<h2 id="eln">Lab-Journal</h2>
+<pre><code>import math
+p0, p1 = 100_000, 78_000
+g = math.log(p1 / p0)
+print(f"log-return = {g:.4f}, ≈ {100*g:.2f}%")</code></pre>
+<p>Зафиксируйте в журнале: источник цен, UTC, пару (BTC/USDT). Математика в Lab-Journal — те же этапы, что в <a href="/guides/grafik-v-laboratornoy-rabote/">графике лабораторной</a>: данные → формула → график ln(P).</p>
+
+<p class="cta-inline"><a href="/login?mode=register"><strong>Создать журнал</strong></a></p>
