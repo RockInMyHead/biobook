@@ -1,0 +1,33 @@
+<p><strong>Кратко.</strong> «<em>Биткоин упал сегодня — на сколько?</em>» — самый частый запрос после красной свечи. Считаем строго: <strong>Δ% за выбранный интервал</strong>, плюс опционально падение от <strong>утреннего максимума</strong> внутри дня. Lab-Journal держит и котировки, и формулу в одном месте — как лабораторную таблицу.</p>
+
+<h2 id="zaproty">Формулировки из поиска</h2>
+<p>биткоин упал сегодня · курс биткоина падение · btc упал на сколько процентов · биткоин сегодня минус</p>
+
+<h2 id="base">Базовая формула</h2>
+<p><strong>r = (P<sub>1</sub> − P<sub>0</sub>) / P<sub>0</sub></strong>, &nbsp; <strong>Δ% = 100 · r</strong>.</p>
+<p>Для «сегодня» зафиксируйте P<sub>0</sub>: цена на 00:00 UTC, открытие дневной свечи или цена в момент вашего первого взгляда на рынок — и <em>опишите это в отчёте</em>.</p>
+
+<h2 id="intraday">Внутри дня: от хая к текущей</h2>
+<p>P<sub>high</sub> — максимум с начала суток, P — сейчас:</p>
+<p><strong>DD<sub>день</sub> = (P − P<sub>high</sub>) / P<sub>high</sub> × 100%</strong></p>
+<p>Часто именно эта цифра «больнее», чем −2% к вчерашнему закрытию.</p>
+
+<h2 id="primer">Учебный пример</h2>
+<table>
+<thead><tr><th>Показатель</th><th>Значение</th></tr></thead>
+<tbody>
+<tr><td>Закрытие вчера</td><td>88 200 $</td></tr>
+<tr><td>Сейчас</td><td>85 550 $</td></tr>
+<tr><td>Δ% к вчера</td><td><strong>−3,0%</strong></td></tr>
+<tr><td>Хай дня 94 100 $ → сейчас</td><td><strong>−9,1%</strong> от хая</td></tr>
+</tbody>
+</table>
+
+<h2 id="code">Python в Lab-Journal</h2>
+<pre><code>p0, p1, ph = 88200, 85550, 94100
+print(f"к вчера: {100*(p1/p0-1):.2f}%")
+print(f"от хая: {100*(p1/ph-1):.2f}%")</code></pre>
+<p>Такой же дисциплины ждут в <a href="/guides/kak-rasschitat-padenie-bitkoina-v-sisteme/">расчёте в системе</a> и в <a href="/guides/raschety-pogreshnost-laboratornaya-zhurnal/">лабораторных расчётах</a>.</p>
+
+<p class="cta-inline"><a href="/login?mode=register"><strong>Создать журнал</strong></a></p>
+<p><em>Цифры учебные. Не совет по сделкам.</em></p>
