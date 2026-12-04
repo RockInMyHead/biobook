@@ -1804,6 +1804,7 @@ def _plan_context(request: Request):
 templates = Jinja2Templates(directory=os.path.join(WEB_DIR, "templates"), context_processors=[_plan_context])
 templates.env.globals["base_path"] = BASE_PATH
 templates.env.globals["demo_mode"] = DEMO_MODE
+templates.env.globals["start_path"] = f"{BASE_PATH}/dashboard" if DEMO_MODE else f"{BASE_PATH}/login?mode=register"
 templates.env.globals["lab_admin_path"] = LAB_ADMIN_PATH
 templates.env.globals["site_origin"] = SITE_ORIGIN
 templates.env.globals["legal_base_url"] = LEGAL_BASE_URL
@@ -2718,8 +2719,11 @@ async def session_auth_middleware(request: Request, call_next):
             return RedirectResponse(url=f"{BASE_PATH}/", status_code=302)
         if path.startswith("/api/billing/") or path == "/api/labos-lead":
             return _not_found_response(path)
-        if path.strip("/") in MARKETING_PAGES and request.method == "GET":
-            return RedirectResponse(url=f"{SITE_ORIGIN}/{path.strip('/')}/", status_code=302)
+        if (
+            not session_user and path.rstrip("/") == "/dashboard"
+            and request.method == "GET" and not getattr(request.state, "biobook_was_head", False)
+        ):
+            return await run_in_threadpool(_open_demo_workspace, request)
 
     # Logged-in user opening ?user=someone_else → bounce back to own cabinet
     if session_user and query_user and query_user != session_user and not path_is_public(path):
@@ -2877,9 +2881,10 @@ async def biobook_startup():
 NOTEBOOKS_BASE = os.environ.get("NOTEBOOKS_PATH", "/workspace/notebooks")
 
 # Visible landing FAQ and FAQPage JSON-LD must match word-for-word (see FAQ in index.html).
-FAQ_LANDING: list[dict[str, str]] = [
+FAQ_LANDING: list[dict[str, str | bool]] = [
     {
         "question": "Сколько стоят тарифы?",
+        "demo_hide": True,
         "answer": (
             "Free — 0 ₽. Pro — 319 ₽/мес (агент и все возможности). LabOS — индивидуально, оставьте заявку."
         ),
@@ -2890,6 +2895,7 @@ FAQ_LANDING: list[dict[str, str]] = [
     },
     {
         "question": "Нужна ли карта на старте?",
+        "demo_hide": True,
         "answer": "Нет — тариф Free доступен без карты.",
     },
     {
@@ -2910,6 +2916,10 @@ FAQ_LANDING: list[dict[str, str]] = [
             "Сфотографируйте страницу — текст попадёт в журнал, дальше соберёте отчёт в Word или PDF. "
             "На тарифе Pro доступен помощник по вашим записям: проверка расчётов и подготовка к сдаче."
         ),
+        "demo_answer": (
+            "Сфотографируйте страницу — текст попадёт в журнал, дальше соберёте отчёт в Word или PDF. "
+            "Доступен помощник по вашим записям: проверка расчётов и подготовка к сдаче."
+        ),
     },
     {
         "question": "Как экспортировать отчёт?",
@@ -2920,6 +2930,7 @@ FAQ_LANDING: list[dict[str, str]] = [
     },
     {
         "question": "Подойдёт ли для кафедры?",
+        "demo_answer": "Да, кафедры и лаборатории могут вести записи экспериментов в журнале.",
         "answer": (
             "Да: Free и Pro — публичные тарифы; для кафедры или лаборатории — LabOS, "
             "условия обсуждаем по заявке."
@@ -2942,9 +2953,19 @@ FAQ_LANDING: list[dict[str, str]] = [
             "сравнение электронных журналов</a> и условия вендоров, не рейтинг «лучший». "
             'Либо оставьте заявку на <a href="#ceny" style="color:#0e7490">LabOS</a>.'
         ),
+        "demo_answer": (
+            "Промышленная лаборатория, GLP или корпоративный ELN — смотрите сравнение электронных "
+            "журналов и условия вендоров, не рейтинг «лучший»."
+        ),
+        "demo_answer_html": (
+            "Промышленная лаборатория, GLP или корпоративный ELN — смотрите "
+            f'<a href="{BASE_PATH}/sravnenie-elektronnyh-laboratornyh-zhurnalov/" style="color:#0e7490">'
+            "сравнение электронных журналов</a> и условия вендоров, не рейтинг «лучший»."
+        ),
     },
     {
         "question": "НДС включён в цену?",
+        "demo_hide": True,
         "answer": "Нет. Указанные цены без НДС: НДС не облагается.",
     },
 ]
@@ -3792,9 +3813,57 @@ def _marketing_page_json_ld(page: dict) -> str:
 def _rewrite_guide_internal_links(text: str) -> str:
     """Map legacy /bio-notebook/... links to current BASE_PATH (empty on standalone)."""
     prefix = f"{BASE_PATH}/" if BASE_PATH else "/"
+    if DEMO_MODE:
+        text = _guide_without_demo_pricing(text)
+        text = text.replace('href="/login?mode=register"', 'href="/dashboard"')
+        return re.sub(r'(href|src)="/(?!/)(?:bio-notebook/)?', rf'\1="{prefix}', text)
     return text.replace('href="/bio-notebook/', f'href="{prefix}').replace(
         'src="/bio-notebook/', f'src="{prefix}'
     )
+
+
+def _guide_without_demo_pricing(text: str) -> str:
+    """Keep the original articles, with their product pricing passages omitted in the demo."""
+    replacements = (
+        (' · <a href="/#ceny">Тарифы</a>', ""),
+        (' · <a href="/#ceny">Смотреть цены</a>', ""),
+        (' Тарифы: <a href="/#ceny">Free / Pro / LabOS</a>.', ""),
+        (' Тарифы: <a href="/#ceny">главная</a>.', ""),
+        (' с публичными <a href="/#ceny">тарифами</a>', ""),
+        ("; Free 0 ₽, Pro 319 ₽/мес, LabOS по заявке", ""),
+        ("; нет отдельных кафедральных тарифов; ИИ-чат только на платном тарифе", ""),
+        ("<strong>Есть на Pro</strong>", "<strong>Есть</strong>"),
+        ("<li>Есть бесплатный старт и понятные тарифы</li>", "<li>Есть бесплатный старт</li>"),
+        ("<li>тарифы для учёбы, не «просто Docs»</li>", ""),
+        (' Тарифы Lab-Journal: <a href="/#ceny">Free 0 ₽</a>, Pro с ИИ — 319 ₽/мес; методичка',
+         " Методичка"),
+        ('<p>Тариф Free — 0 ₽ без срока и без карты; ИИ и расширенные функции — в Pro. Актуальные условия на <a href="/#ceny">главной</a>.</p>', ""),
+        ('<p>Базовый тариф Free — 0 ₽, без срока и без карты; расширенный ИИ и экспорт — см. <a href="/#ceny">тарифы</a>.</p>', ""),
+        ('Базовый экспорт отчёта доступен на тарифах, указанных на <a href="/#ceny">странице цен</a>. ИИ-агент для проверки формулировок — на Pro.',
+         "Доступен экспорт отчёта и ИИ-агент для проверки формулировок."),
+        (' Цены Lab-Journal публичны: <a href="/#ceny">тарифы на лендинге</a>.', ""),
+        ("<summary>Есть ли групповые тарифы для кафедр?</summary>", "<summary>Может ли кафедра использовать журнал?</summary>"),
+        ('Отдельных групповых условий нет; публичные тарифы - на <a href="/#ceny">странице цен</a>.',
+         "Да. Кафедра может использовать журнал для записей экспериментов и экспорта отчётов."),
+        ("Нужен ли тариф Pro для голоса?", "Доступен ли голосовой ввод?"),
+        ('Базовый ввод записей доступен на Free; ИИ-помощь для проверки формулировок — на Pro. Актуальные условия — на <a href="/#ceny">главной</a>.',
+         "Да. Голосовой ввод и ИИ-помощь для проверки формулировок доступны в журнале."),
+        ("На тарифе <strong>Pro</strong> им удобно", "С ним удобно"),
+        (" На Free журнал и экспорт доступны без агента.", ""),
+        (" (доступен при активном тарифе Pro)", ""),
+        (' Если тариф Free, подключите Pro на <a href="/pricing">странице тарифов</a> или дождитесь окончания пробного периода, если он у вас был.', ""),
+        (' Free — 0 ₽ без срока и без карты; ИИ-агент — в Pro 319 ₽/мес; LabOS — по заявке. Сведения о тарифах — с <a href="/#ceny">главной</a> (13.11.2026). НДС на странице тарифов не указан.', ""),
+        (" (Free и Pro)", ""),
+        (" можно собрать на тарифе Pro, если", " можно собрать, если"),
+        (" - на тарифах Free и Pro; проверка расчётов ИИ - в Pro. Презентация PPTX - в Pro.",
+         ", проверка расчётов ИИ и презентация PPTX."),
+        (" (тариф Pro)", ""),
+        ('На тарифе Pro можно собрать черновик презентации по структуре отчёта — уточняйте актуальные возможности на <a href="/#ceny">лендинге</a>.',
+         "В журнале можно собрать черновик презентации по структуре отчёта."),
+    )
+    for original, demo in replacements:
+        text = text.replace(original, demo)
+    return text
 
 
 def _inject_guide_mid_image(article: dict, body: str) -> str:
@@ -4189,10 +4258,13 @@ async def yandex_webmaster_verification():
 @app.get("/", response_class=HTMLResponse)
 async def login_page(request: Request, error: str = None):
     session_user = get_session_username(request)
+    faq = FAQ_LANDING
     if DEMO_MODE:
-        if session_user or getattr(request.state, "biobook_was_head", False):
-            return RedirectResponse(url=f"{BASE_PATH}/dashboard", status_code=302)
-        return await run_in_threadpool(_open_demo_workspace, request)
+        faq = [
+            {"question": item["question"], "answer": item.get("demo_answer", item["answer"]),
+             "answer_html": item.get("demo_answer_html", item.get("demo_answer", item.get("answer_html", item["answer"])))}
+            for item in FAQ_LANDING if not item.get("demo_hide")
+        ]
     return templates.TemplateResponse(
         request,
         "index.html",
@@ -4202,7 +4274,8 @@ async def login_page(request: Request, error: str = None):
             "yandex_enabled": yandex_oauth_enabled(),
             "legal_base_url": LEGAL_BASE_URL,
             "welcome_trial_days": WELCOME_TRIAL_DAYS,
-            "faq_landing": FAQ_LANDING,
+            "faq_landing": faq,
+            "landing_user": "" if getattr(request.state, "demo_guest", False) else session_user or "",
         },
     )
 

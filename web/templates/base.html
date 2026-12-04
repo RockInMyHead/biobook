@@ -73,8 +73,8 @@
                         {% endif %}
                     </span>
                     <span class="user-menu-meta">
-                        <span class="user-menu-name">{{ 'Гость демо' if demo_guest else user }}</span>
-                        <span class="user-menu-plan{% if demo_mode %} user-menu-demo-access{% endif %}">{{ 'Полный доступ' if demo_mode else plan_label|default('Бесплатный') }}</span>
+                        <span class="user-menu-name">{{ user }}</span>
+                        {% if not demo_mode %}<span class="user-menu-plan">{{ plan_label|default('Бесплатный') }}</span>{% endif %}
                     </span>
                     <i data-lucide="chevron-down" class="w-3.5 h-3.5 user-menu-chevron"></i>
                 </button>
@@ -440,7 +440,6 @@
             z-index: 330;
         }
         .user-menu.open .user-menu-dropdown { display: block; }
-        .user-menu-demo-access { font-size: 11px; }
         .user-menu-section {
             padding: 8px 10px 12px;
             border-bottom: 1px solid var(--glass-border);

@@ -302,7 +302,7 @@
                 {% if session_user %}
                 <a href="{{ base_path }}/dashboard?user={{ session_user }}">Открыть кабинет</a>
                 {% else %}
-                <a href="{{ base_path }}/login?mode=register">Начать бесплатно</a>
+                <a href="{{ start_path }}">Начать бесплатно</a>
                 {% endif %}
             </section>
         </main>

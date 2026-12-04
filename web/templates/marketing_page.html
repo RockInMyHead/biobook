@@ -70,7 +70,7 @@
             <div class="prose">{{ page.body_html | safe }}</div>
         </article>
         <p class="cta">
-            <a href="{{ base_path }}/#ceny">Тарифы</a>
+            {% if not demo_mode %}<a href="{{ base_path }}/#ceny">Тарифы</a>{% endif %}
             <a href="{{ base_path }}/guides/">Статьи</a>
         </p>
     </main>

@@ -24,7 +24,7 @@ install -m 0644 "$stage/exec.conf" /etc/systemd/system/biobook-demo.service.d/ex
 umask 077
 touch "$stage/demo.env"
 if [[ -f /etc/biobook.env ]]; then
-    awk '/^(AI_(API_KEY|API_URL|CHAT_MODEL|CODE_MODEL|HTTP_PROXY)|OCR_(API_KEY|API_URL|VISION_MODEL|VISION_MODELS)|PDF_EXPORT_(FONT|BOLD_FONT)|WHISPER_MODEL)=/' \
+    awk '/^(AI_(API_KEY|API_URL|CHAT_MODEL|CODE_MODEL|HTTP_PROXY)|OCR_(API_KEY|API_URL|VISION_MODEL|VISION_MODELS)|PDF_EXPORT_(FONT|BOLD_FONT)|WHISPER_MODEL|EXPERIMENT_GRAPH_ENABLED|LAB_PLANNER_ENABLED)=/' \
         /etc/biobook.env > "$stage/demo.env"
 fi
 install -m 0600 "$stage/demo.env" /etc/biobook-demo.env
@@ -32,7 +32,7 @@ install -m 0600 "$stage/demo.env" /etc/biobook-demo.env
 systemctl daemon-reload
 systemctl restart biobook-demo
 if ! code=$(curl -sS -I -o /dev/null -w '%{http_code}' --retry 8 --retry-connrefused \
-    --retry-delay 2 --retry-max-time 30 --max-time 8 http://127.0.0.1:3017/demo/) || [[ "$code" != 302 ]]; then
+    --retry-delay 2 --retry-max-time 30 --max-time 8 http://127.0.0.1:3017/demo/) || [[ "$code" != 200 ]]; then
     journalctl -u biobook-demo -n 40 --no-pager
     exit 1
 fi

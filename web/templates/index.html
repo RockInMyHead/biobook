@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {% set seo_url = site_origin ~ base_path ~ '/' %}
     {% set seo_title = 'Электронный лабораторный журнал онлайн — отчёт по лабораторной | Lab-Journal' %}
-    {% set seo_desc = 'Lab-Journal — лабораторный журнал для студентов: фото тетради в текст, протокол опыта, отчёт Word и PDF. Бесплатный старт без карты; Pro — помощь с лабораторной по вашим записям.' %}
+    {% set seo_desc = 'Lab-Journal — лабораторный журнал для студентов: фото тетради в текст, протокол опыта, отчёт Word и PDF.' ~ ('' if demo_mode else ' Бесплатный старт без карты; Pro — помощь с лабораторной по вашим записям.') %}
     <title>{{ seo_title }}</title>
     <meta name="description" content="{{ seo_desc }}">
     <meta name="robots" content="index, follow, max-image-preview:large">
@@ -81,11 +81,11 @@
           "featureList": [
             "Ведение этапов, протоколов и результатов эксперимента",
             "Фото тетради и приборов — текст в журнал",
-            "ИИ-чат по эксперименту (Pro)",
+            "ИИ-чат по эксперименту{% if not demo_mode %} (Pro){% endif %}",
             "Экспорт отчётов в DOCX и PDF",
-            "Презентация из отчёта (PPTX — Pro; PDF)",
+            "Презентация из отчёта (PPTX{% if not demo_mode %} — Pro{% endif %}; PDF)",
             "Голосовой ввод"
-          ],
+          ]{% if not demo_mode %},
           "offers": {
             "@type": "AggregateOffer",
             "priceCurrency": "RUB",
@@ -122,7 +122,7 @@
                 "availability": "https://schema.org/InStock"
               }
             ]
-          }
+          }{% endif %}
         },
         {
           "@type": "FAQPage",
@@ -1018,14 +1018,16 @@
             </a>
 
             <div class="hero-nav-links">
-                {% if session_user %}
-                <a href="{{ base_path }}/dashboard?user={{ session_user }}" class="btn-trial-primary rounded-full px-4 py-2 text-xs sm:text-sm no-underline">Кабинет · {{ session_user }}</a>
+                {% if landing_user %}
+                <a href="{{ base_path }}/dashboard?user={{ landing_user }}" class="btn-trial-primary rounded-full px-4 py-2 text-xs sm:text-sm no-underline">Кабинет · {{ landing_user }}</a>
                 {% else %}
                 <a href="{{ base_path }}/login" class="liquid-glass rounded-full px-4 py-2 text-xs text-white transition-colors hover:bg-white/10 sm:text-sm">Вход</a>
-                <a href="{{ base_path }}/login?mode=register" class="rounded-full px-4 py-2 text-xs font-semibold transition-colors sm:text-sm btn-trial-primary">Начать бесплатно</a>
+                <a href="{{ start_path }}" class="rounded-full px-4 py-2 text-xs font-semibold transition-colors sm:text-sm btn-trial-primary">Начать бесплатно</a>
                 {% endif %}
                 <a href="{{ base_path }}/#vozmozhnosti" class="liquid-glass rounded-full px-4 py-2 text-xs text-white transition-colors hover:bg-white/10 sm:text-sm">Возможности</a>
+                {% if not demo_mode %}
                 <a href="{{ base_path }}/#ceny" class="liquid-glass rounded-full px-4 py-2 text-xs text-white transition-colors hover:bg-white/10 sm:text-sm">Цены</a>
+                {% endif %}
                 <a href="{{ base_path }}/guides/" class="liquid-glass rounded-full px-4 py-2 text-xs text-white transition-colors hover:bg-white/10 sm:text-sm">Статьи</a>
             </div>
             
@@ -1037,14 +1039,14 @@
         </nav>
         <div class="hero-nav-panel" id="heroNavPanel" hidden>
             <a href="{{ base_path }}/#vozmozhnosti">Возможности</a>
-            <a href="{{ base_path }}/#ceny">Цены</a>
+            {% if not demo_mode %}<a href="{{ base_path }}/#ceny">Цены</a>{% endif %}
             <a href="{{ base_path }}/guides/">Статьи</a>
-            {% if session_user %}
-            <a href="{{ base_path }}/dashboard?user={{ session_user }}">Кабинет</a>
-            <a href="{{ base_path }}/dashboard?user={{ session_user }}" class="hero-nav-cta">Открыть кабинет</a>
+            {% if landing_user %}
+            <a href="{{ base_path }}/dashboard?user={{ landing_user }}">Кабинет</a>
+            <a href="{{ base_path }}/dashboard?user={{ landing_user }}" class="hero-nav-cta">Открыть кабинет</a>
             {% else %}
             <a href="{{ base_path }}/login">Вход</a>
-            <a href="{{ base_path }}/login?mode=register" class="hero-nav-cta">Начать бесплатно</a>
+            <a href="{{ start_path }}" class="hero-nav-cta">Начать бесплатно</a>
             {% endif %}
         </div>
 
@@ -1056,17 +1058,17 @@
             <p class="text-white/80 text-lg md:text-xl max-w-2xl mb-10 leading-relaxed">
                 Делай науку, а не отчеты.
             </p>
-            {% if session_user %}
-            <a href="{{ base_path }}/dashboard?user={{ session_user }}" class="btn-trial-primary group inline-flex items-center justify-center gap-2 rounded-full px-8 py-4 font-medium transition-all">
+            {% if landing_user %}
+            <a href="{{ base_path }}/dashboard?user={{ landing_user }}" class="btn-trial-primary group inline-flex items-center justify-center gap-2 rounded-full px-8 py-4 font-medium transition-all">
                 Открыть кабинет
                     <i data-lucide="arrow-right" class="w-5 h-5 group-hover:translate-x-1 transition-transform"></i>
                 </a>
             {% else %}
-            <a href="{{ base_path }}/login?mode=register" class="btn-trial-primary group inline-flex items-center justify-center gap-2 rounded-full px-8 py-4 font-medium transition-all">
+            <a href="{{ start_path }}" class="btn-trial-primary group inline-flex items-center justify-center gap-2 rounded-full px-8 py-4 font-medium transition-all">
                 Начать бесплатно
                 <i data-lucide="arrow-right" class="w-5 h-5 group-hover:translate-x-1 transition-transform"></i>
             </a>
-            <p class="text-white/45 text-sm mt-4">Free — 0 ₽, без карты · Pro с ИИ — 319 ₽/мес</p>
+            {% if not demo_mode %}<p class="text-white/45 text-sm mt-4">Free — 0 ₽, без карты · Pro с ИИ — 319 ₽/мес</p>{% endif %}
             {% endif %}
             </div>
     </header>
@@ -1532,7 +1534,7 @@
                     </div>
                     <div class="usp-ic"><i data-lucide="message-circle" style="width:1.15rem;height:1.15rem"></i></div>
                     <h3>ИИ-Чат по эксперименту <span class="usp-chip accent">Pro</span></h3>
-                    <p>Задайте вопрос по своим записям: ИИ соберёт выжимку, найдёт ошибку в расчётах и внесёт правки прямо в отчёт. ИИ-агент — на тарифе Pro.</p>
+                    <p>Задайте вопрос по своим записям: ИИ соберёт выжимку, найдёт ошибку в расчётах и внесёт правки прямо в отчёт.{% if not demo_mode %} ИИ-агент — на тарифе Pro.{% endif %}</p>
                 </div>
                 <div class="usp-mini reveal">
                     <div class="usp-art">
@@ -1568,7 +1570,7 @@
                     </div>
                     <div class="usp-ic"><i data-lucide="presentation" style="width:1.15rem;height:1.15rem"></i></div>
                     <h3>Презентация из отчёта <span class="usp-chip accent">Pro</span></h3>
-                    <p>Из записей эксперимента — готовые слайды: цель, графики, выводы. PPTX — на тарифе Pro. Удобно для защиты работы или отчёта на кафедре.</p>
+                    <p>Из записей эксперимента — готовые слайды: цель, графики, выводы.{% if not demo_mode %} PPTX — на тарифе Pro.{% endif %} Удобно для защиты работы или отчёта на кафедре.</p>
                 </div>
             </div>
         </div>
@@ -1590,7 +1592,7 @@
                         <tr><td>Версии и исправления</td><td>Зачёркивания</td><td>Копии файлов</td><td>История версий</td></tr>
                         <tr><td>ИИ по записям</td><td>-</td><td>-</td><td>Чат, отчёт, презентация</td></tr>
                         <tr><td>Главный минус для учебной работы</td><td>Нет поиска, легко потерять</td><td>Нет модели «опыт → шаги»</td><td>Нужна дисциплина структуры; не промышленный ELN</td></tr>
-                        <tr><td>Цена</td><td>Тетрадь</td><td>Офис / облако</td><td><a href="#ceny" style="color:#0e7490">публичные тарифы</a></td></tr>
+                        <tr><td>Цена</td><td>Тетрадь</td><td>Офис / облако</td><td>{% if demo_mode %}Бесплатно{% else %}<a href="#ceny" style="color:#0e7490">публичные тарифы</a>{% endif %}</td></tr>
                     </tbody>
                 </table>
         </div>
@@ -1598,6 +1600,7 @@
                 </div>
     </section>
 
+{% if not demo_mode %}
 <section id="ceny" class="sec-light relative px-6 z-10 sec-break" aria-labelledby="ceny-heading">
     <div class="max-w-7xl mx-auto pricing-section reveal">
       <p class="pricing-kicker">// Публичные тарифы</p>
@@ -1669,6 +1672,7 @@
       <p class="pricing-note">Публичные тарифы ООО «Антикусь». Цены в рублях, НДС не облагается. Дата: 12 ноября 2026 г.</p>
                         </div>
   </section>
+{% endif %}
 
     <section id="faq" class="sec-light relative px-6 z-10 sec-break" aria-labelledby="faq-heading">
         <div class="max-w-3xl mx-auto reveal">
@@ -1686,12 +1690,12 @@
     </section>
 
     <section class="sec-light relative px-6 z-10 sec-break final-cta" aria-labelledby="final-cta-heading">
-        <h2 id="final-cta-heading" class="sr-only">{% if session_user %}Открыть кабинет{% else %}Начать бесплатно{% endif %}</h2>
-        <p>Free - 0&nbsp;₽ без карты. Pro - 319&nbsp;₽/мес с агентом. LabOS - обсудим.</p>
-        {% if session_user %}
-        <a href="{{ base_path }}/dashboard?user={{ session_user }}">Открыть кабинет <i data-lucide="arrow-right" class="w-5 h-5"></i></a>
+        <h2 id="final-cta-heading" class="sr-only">{% if landing_user %}Открыть кабинет{% else %}Начать бесплатно{% endif %}</h2>
+        {% if not demo_mode %}<p>Free - 0&nbsp;₽ без карты. Pro - 319&nbsp;₽/мес с агентом. LabOS - обсудим.</p>{% endif %}
+        {% if landing_user %}
+        <a href="{{ base_path }}/dashboard?user={{ landing_user }}">Открыть кабинет <i data-lucide="arrow-right" class="w-5 h-5"></i></a>
         {% else %}
-        <a href="{{ base_path }}/login?mode=register">Начать бесплатно <i data-lucide="arrow-right" class="w-5 h-5"></i></a>
+        <a href="{{ start_path }}">Начать бесплатно <i data-lucide="arrow-right" class="w-5 h-5"></i></a>
         {% endif %}
     </section>
 
@@ -1859,6 +1863,7 @@
         .labos-hint.ok { color: #0e7490; font-weight: 600; }
     </style>
 
+    {% if not demo_mode %}
     <div id="labosModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="labosModalTitle" hidden>
         <div class="labos-card" role="document">
             <button type="button" class="labos-close" id="labosCloseBtn" aria-label="Закрыть">×</button>
@@ -1896,6 +1901,7 @@
             </form>
         </div>
     </div>
+    {% endif %}
 
     <script>
     (function () {

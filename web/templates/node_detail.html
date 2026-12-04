@@ -241,7 +241,6 @@
         @media (min-width: 720px) { .user-menu-meta { display: flex; } }
         .user-menu-name { font-size: 12px; font-weight: 600; }
         .user-menu-plan { font-size: 10px; color: var(--nb-accent); font-weight: 600; }
-        .user-menu-demo-access { font-size: 11px; }
         .user-menu-dropdown {
             position: absolute; top: calc(100% + 8px); right: 0; min-width: 210px;
             padding: 8px; border-radius: 14px; border: 1px solid var(--nb-border);
@@ -1092,8 +1091,8 @@
                         {% endif %}
                     </span>
                     <span class="user-menu-meta">
-                        <span class="user-menu-name">{{ 'Гость демо' if demo_guest else user }}</span>
-                        <span class="user-menu-plan{% if demo_mode %} user-menu-demo-access{% endif %}">{{ 'Полный доступ' if demo_mode else plan_label|default('Бесплатный') }}</span>
+                        <span class="user-menu-name">{{ user }}</span>
+                        {% if not demo_mode %}<span class="user-menu-plan">{{ plan_label|default('Бесплатный') }}</span>{% endif %}
                     </span>
                     <i data-lucide="chevron-down" class="w-3.5 h-3.5" style="opacity:0.45"></i>
                 </button>
@@ -2056,7 +2055,7 @@
                     return;
                 }
                 if (data.error === 'PlanRequired' || data.ok === false) {
-                    appendMessage('assistant', data.reply || data.error || 'ИИ сейчас недоступен.');
+                    appendMessage('assistant', data.reply || data.error || 'ИИ недоступен на текущем тарифе.');
                     return;
                 }
                 if (!resp.ok) {

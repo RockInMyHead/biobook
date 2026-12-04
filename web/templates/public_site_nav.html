@@ -10,7 +10,7 @@
             <a class="pub-cta" href="{{ base_path }}/dashboard?user={{ session_user }}">Кабинет · {{ session_user }}</a>
             {% else %}
             <a href="{{ base_path }}/login">Вход</a>
-            <a class="pub-cta" href="{{ base_path }}/login?mode=register">Начать бесплатно</a>
+            <a class="pub-cta" href="{{ start_path }}">Начать бесплатно</a>
             {% endif %}
         </div>
         <button type="button" class="pub-burger" id="pubNavBurger" aria-label="Открыть меню" aria-expanded="false" aria-controls="pubNavPanel">
@@ -28,7 +28,7 @@
     <a class="pub-panel-cta" href="{{ base_path }}/dashboard?user={{ session_user }}">Открыть кабинет</a>
     {% else %}
     <a href="{{ base_path }}/login">Вход</a>
-    <a class="pub-panel-cta" href="{{ base_path }}/login?mode=register">Начать бесплатно</a>
+    <a class="pub-panel-cta" href="{{ start_path }}">Начать бесплатно</a>
     {% endif %}
 </div>
 <script>

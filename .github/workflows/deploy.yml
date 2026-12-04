@@ -211,7 +211,10 @@ jobs:
           trap 'ssh lj-prod "rm -f -- $upload_dir/install-labjournal-demo.sh $upload_dir/biobook-demo.service $upload_dir/nginx-labjournal-demo.inc; rmdir -- $upload_dir"' EXIT
           scp deploy/{install-labjournal-demo.sh,biobook-demo.service,nginx-labjournal-demo.inc} "lj-prod:$upload_dir/"
           ssh lj-prod "sudo bash '$upload_dir/install-labjournal-demo.sh'"
-          status=$(curl -fsS -L --cookie "" --max-time 25 -o /dev/null -w '%{http_code} %{url_effective}' https://labjournal.tech/demo)
+          curl -fsSL --max-time 25 https://labjournal.tech/demo -o "$RUNNER_TEMP/labjournal-demo.html"
+          grep -Fq 'id="heroNav"' "$RUNNER_TEMP/labjournal-demo.html"
+          if grep -Fq 'id="ceny"' "$RUNNER_TEMP/labjournal-demo.html"; then exit 1; fi
+          status=$(curl -fsS -L --cookie "" --max-time 25 -o /dev/null -w '%{http_code} %{url_effective}' https://labjournal.tech/demo/dashboard)
           [[ "$status" == "200 https://labjournal.tech/demo/dashboard?user=demo-"* ]]
 
       - name: Verify public BioLab routes

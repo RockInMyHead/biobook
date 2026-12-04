@@ -11,7 +11,7 @@ WorkingDirectory=/var/lib/biobook-demo
 Environment=BASE_PATH=/demo LABJOURNAL_DEMO=1 SITE_ORIGIN=https://labjournal.tech
 Environment=COOKIE_SECURE=true NOTEBOOKS_PATH=/var/lib/biobook-demo/data/notebooks
 Environment=EXPERIMENT_FILES_DIR=/var/lib/biobook-demo/data/experiment_files
-Environment=LAB_PLANNER_ENABLED=1 EXPERIMENT_GRAPH_ENABLED=1 DAILY_REPORT_ENABLED=0
+Environment=DAILY_REPORT_ENABLED=0
 Environment=PYTHONDONTWRITEBYTECODE=1 HF_HOME=/var/lib/biobook-demo/cache/huggingface
 EnvironmentFile=/etc/biobook-demo.env
 ProtectSystem=strict
