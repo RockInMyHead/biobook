@@ -87,7 +87,7 @@
 {% block content %}
 <div class="mb-8">
     <h1 class="text-2xl md:text-3xl font-heading tracking-tight mb-1">Аккаунт</h1>
-    <p class="text-sm" style="color: var(--text-muted);">Профиль, пароль и использование хранилища</p>
+    <p class="text-sm" style="color: var(--text-muted);">{{ 'Гостевой профиль и хранилище' if demo_guest else 'Профиль, пароль и использование хранилища' }}</p>
 </div>
 
 {% if paid in ['1', 'true', 'yes'] %}
@@ -138,14 +138,21 @@
                 <input type="file" id="accountAvatarInput" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" hidden>
             </div>
         </div>
+        {% if demo_guest %}
+        <p class="account-meta">Гостевое пространство доступно в этом браузере до выхода или окончания сессии.</p>
+        {% else %}
         <p class="account-meta"><strong>Логин:</strong> {{ profile.username }}</p>
         <p class="account-meta"><strong>Email:</strong> {{ profile.email or '—' }}</p>
         <p class="account-meta"><strong>Имя:</strong> {{ profile.display_name or '—' }}</p>
+        {% endif %}
+        {% if not demo_mode %}
         <p class="account-meta"><strong>Тариф:</strong> {{ plan_label }}{% if user_plan == 'free' %} · без ИИ{% endif %}</p>
         {% if plan_expires_at %}
         <p class="account-meta"><strong>Действует до:</strong> {{ plan_expires_at[:10] }}</p>
         {% endif %}
+        {% endif %}
         <div class="mt-4 flex flex-wrap gap-2 items-center">
+            {% if not demo_mode %}
             {% if yookassa_ready %}
             <button type="button" id="accountPayPro" class="font-bold py-2 px-4 rounded-full text-sm" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;">
                 {% if user_plan in ['pro', 'student'] %}Продлить Pro · {{ pro_price }} ₽{% else %}Оплатить Pro · {{ pro_price }} ₽{% endif %}
@@ -153,6 +160,7 @@
             {% endif %}
             <a href="{{ base_path }}/pricing" class="text-sm font-medium no-underline" style="color: var(--primary);">Тарифы</a>
             <span style="color: var(--text-muted);">·</span>
+            {% endif %}
             <a href="{{ base_path }}/profile/{{ user }}?user={{ user }}" class="text-sm font-medium no-underline" style="color: var(--primary);">Публичный профиль</a>
         </div>
     </section>
@@ -161,9 +169,10 @@
         <h2>Хранилище</h2>
         <p class="account-meta">Использовано <strong>{{ storage_used_label }}</strong> из <strong>{{ storage_limit_label }}</strong></p>
         <div class="storage-bar" aria-hidden="true"><span style="width: {{ storage_pct }}%;"></span></div>
-        <p class="account-meta">{{ storage_pct }}% · {% if user_plan == 'free' %}на Free — 1 ГБ; на Pro — 20 ГБ{% else %}лимит тарифа Pro / LabOS — 20 ГБ{% endif %}</p>
+        <p class="account-meta">{{ storage_pct }}%{% if not demo_mode %} · {% if user_plan == 'free' %}на Free — 1 ГБ; на Pro — 20 ГБ{% else %}лимит тарифа Pro / LabOS — 20 ГБ{% endif %}{% endif %}</p>
     </section>
 
+    {% if not demo_guest %}
     <section class="account-card">
         <h2>Смена пароля</h2>
         {% if can_change_password %}
@@ -188,6 +197,7 @@
         <p class="account-meta">Вы вошли через Яндекс ID — пароль в Lab-Journal не задан. Управляйте доступом в аккаунте Яндекса.</p>
         {% endif %}
     </section>
+    {% endif %}
     {% if recovery_enabled and can_change_password and profile.email %}
     <section class="account-card">
         <h2>Почта для восстановления</h2>

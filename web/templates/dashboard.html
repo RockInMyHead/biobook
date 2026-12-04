@@ -348,7 +348,9 @@
     <h2 class="text-xl md:text-2xl font-heading mb-2">Добро пожаловать в лабораторный журнал</h2>
     <p class="text-sm mb-4 leading-relaxed" style="color: var(--text-muted); max-width: 40rem;">
         Создайте первую лабораторную работу по шаблону: цель, материалы, ход работы, результаты и выводы.
+        {% if not demo_mode %}
         Тариф <strong style="color:var(--text-main);">Free</strong> — без ИИ-ассистента. Pro подключается в разделе «Тарифы».
+        {% endif %}
     </p>
     <ol class="text-sm mb-5 space-y-1.5" style="color: var(--text-secondary); padding-left: 1.1rem;">
         <li>Нажмите «Новая лабораторная» и выберите шаблон</li>
@@ -361,12 +363,12 @@
 </div>
 {% endif %}
 
-{% if user_plan == 'free' and not show_onboarding %}
+{% if not demo_mode and user_plan == 'free' and not show_onboarding %}
 <div id="ai-chat" class="mb-6 text-sm rounded-xl px-4 py-3" style="background: color-mix(in srgb, var(--primary) 8%, transparent); color: var(--text-secondary); border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);">
     Сейчас тариф <strong style="color:var(--text-main);">Free</strong> — без ИИ. ИИ-помощник и 20 ГБ доступны на Pro.
     <a href="{{ base_path }}/pricing?user={{ user }}" class="font-medium no-underline" style="color: var(--primary);">Смотреть тарифы</a>
 </div>
-{% elif user_plan == 'free' and show_onboarding %}
+{% elif not demo_mode and user_plan == 'free' and show_onboarding %}
 <div id="ai-chat" class="sr-only" aria-hidden="true"></div>
 {% endif %}
 

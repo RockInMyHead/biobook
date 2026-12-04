@@ -3,7 +3,7 @@
         <a class="pub-logo" href="{{ base_path }}/">Lab-Journal</a>
         <div class="pub-links">
             <a href="{{ base_path }}/#ocr">Возможности</a>
-            <a href="{{ base_path }}/#ceny">Цены</a>
+            {% if not demo_mode %}<a href="{{ base_path }}/#ceny">Цены</a>{% endif %}
             <a href="{{ base_path }}/guides/">Статьи</a>
             <a href="{{ base_path }}/sravneniya/">Сравнения</a>
             {% if session_user %}
@@ -21,7 +21,7 @@
 </header>
 <div class="pub-panel" id="pubNavPanel" hidden>
     <a href="{{ base_path }}/#ocr">Возможности</a>
-    <a href="{{ base_path }}/#ceny">Цены</a>
+    {% if not demo_mode %}<a href="{{ base_path }}/#ceny">Цены</a>{% endif %}
     <a href="{{ base_path }}/guides/">Статьи</a>
     <a href="{{ base_path }}/sravneniya/">Сравнения</a>
     {% if session_user %}

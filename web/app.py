@@ -66,6 +66,7 @@ _PRINT_AGENT_PATHS = frozenset({
 })
 
 # Database setup
+WEB_DIR = os.path.dirname(os.path.abspath(__file__))
 DATABASE_DIR = "./data"
 UPLOADS_DIR = "./data/uploads"
 KERNEL_OUTPUT_ROOT = os.path.join(DATABASE_DIR, "kernel_outputs")
@@ -321,6 +322,7 @@ async def ocr_via_vision_api(image_data_url: str) -> str:
 
 
 BASE_PATH = os.environ.get("BASE_PATH", "/bio-notebook").rstrip("/")
+DEMO_MODE = BASE_PATH == "/demo" and os.environ.get("LABJOURNAL_DEMO") == "1"
 # Set EXPERIMENT_GRAPH_ENABLED=1 in /etc/biobook.env to show «Граф связей» again.
 EXPERIMENT_GRAPH_ENABLED = os.environ.get("EXPERIMENT_GRAPH_ENABLED", "").strip().lower() in (
     "1",
@@ -380,7 +382,8 @@ LEGACY_HOSTS = {
     ).split(",")
     if h.strip()
 }
-SESSION_COOKIE = "biobook_sid"
+SESSION_COOKIE = "biobook_demo_sid" if DEMO_MODE else "biobook_sid"
+SESSION_COOKIE_PATH = BASE_PATH if DEMO_MODE else "/"
 ADMIN_COOKIE = "biobook_admin"
 ADMIN_SESSION_SECONDS = 8 * 60 * 60
 SESSION_DAYS = 30
@@ -389,7 +392,7 @@ _PASSWORD_ROUTES = frozenset({
     "/login", "/register", "/account/password", "/account/recovery-email",
     "/auth/password/recovery", "/auth/password/reset",
 })
-VISITOR_COOKIE = "bio_vid"
+VISITOR_COOKIE = "bio_demo_vid" if DEMO_MODE else "bio_vid"
 VISITOR_COOKIE_MAX_AGE = 365 * 24 * 3600
 
 
@@ -412,13 +415,13 @@ def attach_session_cookie(response: RedirectResponse, username: str, db: Session
     db.commit()
     response.set_cookie(
         key=SESSION_COOKIE, value=token, max_age=SESSION_DAYS * 86400,
-        httponly=True, secure=COOKIE_SECURE, samesite="lax", path="/",
+        httponly=True, secure=COOKIE_SECURE, samesite="lax", path=SESSION_COOKIE_PATH,
     )
     return response
 
 
 def clear_session_cookie(response: RedirectResponse) -> RedirectResponse:
-    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(SESSION_COOKIE, path=SESSION_COOKIE_PATH)
     return response
 
 
@@ -1529,7 +1532,7 @@ def serve_upload(filename: str, request: Request):
         return _serve_protected_upload(db, request, filename)
 
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", StaticFiles(directory=os.path.join(WEB_DIR, "static")), name="static")
 PLAN_LABELS = {
     "free": "Free",
     "student": "Pro",  # legacy id; product plan «Студент» = Pro
@@ -1561,7 +1564,7 @@ def grant_welcome_trial(user: UserDB) -> None:
 
 
 def yookassa_configured() -> bool:
-    return bool(YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY)
+    return not DEMO_MODE and bool(YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY)
 
 
 def grant_pro_period(user: UserDB, days: int | None = None) -> str:
@@ -1704,6 +1707,8 @@ _YOOKASSA_WEBHOOK = YooKassaWebhookService(
 
 def sync_user_plan_effective(user: UserDB, db: Session) -> str:
     """If trial/subscription end date passed, move user back to free."""
+    if DEMO_MODE:
+        return "corp"
     plan = (getattr(user, "plan", None) or "free").strip() or "free"
     if plan not in PLAN_LABELS:
         plan = "free"
@@ -1787,6 +1792,7 @@ def _plan_context(request: Request):
     auth_user = getattr(request.state, "auth_user", None) or ""
     return {
         "session_user": auth_user,
+        "demo_guest": getattr(request.state, "demo_guest", False),
         "user_plan": plan,
         "plan_label": label,
         "plan_expires_at": expires,
@@ -1795,8 +1801,9 @@ def _plan_context(request: Request):
     }
 
 
-templates = Jinja2Templates(directory="templates", context_processors=[_plan_context])
+templates = Jinja2Templates(directory=os.path.join(WEB_DIR, "templates"), context_processors=[_plan_context])
 templates.env.globals["base_path"] = BASE_PATH
+templates.env.globals["demo_mode"] = DEMO_MODE
 templates.env.globals["lab_admin_path"] = LAB_ADMIN_PATH
 templates.env.globals["site_origin"] = SITE_ORIGIN
 templates.env.globals["legal_base_url"] = LEGAL_BASE_URL
@@ -1833,7 +1840,6 @@ def _format_ru_date(iso: str) -> str:
 templates.env.filters["ru_date"] = _format_ru_date
 app.add_middleware(BasePathMiddleware, base_path=BASE_PATH)
 
-WEB_DIR = os.path.dirname(os.path.abspath(__file__))
 GUIDE_CONTENT_DIR = os.path.join(WEB_DIR, "content", "guides")
 MARKETING_CONTENT_DIR = os.path.join(WEB_DIR, "content", "pages")
 LEGAL_CONTENT_DIR = os.path.join(WEB_DIR, "content", "legal")
@@ -2536,6 +2542,7 @@ async def service_visit_middleware(request: Request, call_next):
             httponly=True,
             samesite="lax",
             secure=COOKIE_SECURE,
+            path=SESSION_COOKIE_PATH,
         )
     if (not was_head) and (not is_bot) and _should_track_service_visit(inner, request.method):
         _record_service_visit(
@@ -2691,6 +2698,7 @@ async def session_auth_middleware(request: Request, call_next):
             )
             if user:
                 request.state.auth_user = user.username
+                request.state.demo_guest = DEMO_MODE and user.auth_provider == "demo"
 
     request.state.user_plan = "free"
     request.state.user_avatar_url = ""
@@ -2704,6 +2712,14 @@ async def session_auth_middleware(request: Request, call_next):
 
     session_user = request.state.auth_user
     query_user = request.query_params.get("user")
+
+    if DEMO_MODE:
+        if path.rstrip("/") == "/pricing" and request.method == "GET":
+            return RedirectResponse(url=f"{BASE_PATH}/", status_code=302)
+        if path.startswith("/api/billing/") or path == "/api/labos-lead":
+            return _not_found_response(path)
+        if path.strip("/") in MARKETING_PAGES and request.method == "GET":
+            return RedirectResponse(url=f"{SITE_ORIGIN}/{path.strip('/')}/", status_code=302)
 
     # Logged-in user opening ?user=someone_else → bounce back to own cabinet
     if session_user and query_user and query_user != session_user and not path_is_public(path):
@@ -4173,6 +4189,10 @@ async def yandex_webmaster_verification():
 @app.get("/", response_class=HTMLResponse)
 async def login_page(request: Request, error: str = None):
     session_user = get_session_username(request)
+    if DEMO_MODE:
+        if session_user or getattr(request.state, "biobook_was_head", False):
+            return RedirectResponse(url=f"{BASE_PATH}/dashboard", status_code=302)
+        return await run_in_threadpool(_open_demo_workspace, request)
     return templates.TemplateResponse(
         request,
         "index.html",
@@ -4185,6 +4205,18 @@ async def login_page(request: Request, error: str = None):
             "faq_landing": FAQ_LANDING,
         },
     )
+
+
+def _open_demo_workspace(request: Request) -> Response:
+    with SessionLocal() as db:
+        if not _password_rate_allows(db, "demo-workspace", _password_request_source(request), 40, 3600):
+            return HTMLResponse("Слишком много новых сессий демо. Попробуйте позже.", status_code=429)
+        username = f"demo-{secrets.token_hex(12)}"
+        db.add(UserDB(username=username, display_name="Гость демо", auth_provider="demo"))
+        response = RedirectResponse(url=f"{BASE_PATH}/dashboard?user={username}", status_code=302)
+        response.headers["Cache-Control"] = "no-store"
+        return attach_session_cookie(response, username, db)
+
 
 @app.get("/login", response_class=HTMLResponse)
 async def auth_page(request: Request, mode: str = "login", error: str = ""):
@@ -5617,7 +5649,7 @@ async def account_settings(request: Request, db: Session = Depends(get_db)):
     used = _user_storage_bytes(session_user, db)
     limit = storage_limit_bytes(plan)
     # If user returned from YooKassa, try to sync latest payment
-    paid_flag = (request.query_params.get("paid") or "").strip()
+    paid_flag = "" if DEMO_MODE else (request.query_params.get("paid") or "").strip()
     if paid_flag in ("1", "true", "yes") and yookassa_configured():
         try:
             row = (

@@ -269,12 +269,14 @@
             <div class="auth-header">
                 <h1 id="auth-title">С возвращением</h1>
                 <p id="auth-desc">Войдите в лабораторный журнал</p>
+                {% if not demo_mode %}
                 <div id="plan-pro-banner" class="hidden" style="margin-top:.75rem;padding:.65rem .8rem;border-radius:.75rem;background:rgba(14,116,144,.1);border:1px solid rgba(14,116,144,.25);font-size:.8rem;color:#0e7490;font-weight:600;">
                     Pro на {{ welcome_trial_days|default(30) }} дней бесплатно сразу после регистрации. Дальше — 319 ₽/мес, если оставите тариф.
                 </div>
                 <div id="welcome-trial-note" class="hidden" style="margin-top:.75rem;padding:.65rem .8rem;border-radius:.75rem;background:rgba(14,116,144,.08);border:1px solid rgba(14,116,144,.18);font-size:.8rem;color:#0e7490;">
                     Новым аккаунтам — Pro на {{ welcome_trial_days|default(30) }} дней бесплатно (ИИ-агент и презентации).
                 </div>
+                {% endif %}
             </div>
 
             {% if yandex_enabled %}

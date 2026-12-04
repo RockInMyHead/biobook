@@ -298,7 +298,7 @@
             </article>
             <section class="guide-cta" aria-labelledby="guide-cta-heading">
                 <h2 id="guide-cta-heading">Ведите журнал в Lab-Journal</h2>
-                <p>OCR с фото тетради, версии правок и экспорт отчёта в DOCX/PDF - Free 0&nbsp;₽, Pro 319&nbsp;₽/мес.</p>
+                <p>OCR с фото тетради, версии правок и экспорт отчёта в DOCX/PDF{% if not demo_mode %} - Free 0&nbsp;₽, Pro 319&nbsp;₽/мес{% endif %}.</p>
                 {% if session_user %}
                 <a href="{{ base_path }}/dashboard?user={{ session_user }}">Открыть кабинет</a>
                 {% else %}

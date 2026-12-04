@@ -73,12 +73,13 @@
                         {% endif %}
                     </span>
                     <span class="user-menu-meta">
-                        <span class="user-menu-name">{{ user }}</span>
-                        <span class="user-menu-plan">{{ plan_label|default('Бесплатный') }}</span>
+                        <span class="user-menu-name">{{ 'Гость демо' if demo_guest else user }}</span>
+                        <span class="user-menu-plan{% if demo_mode %} user-menu-demo-access{% endif %}">{{ 'Полный доступ' if demo_mode else plan_label|default('Бесплатный') }}</span>
                     </span>
                     <i data-lucide="chevron-down" class="w-3.5 h-3.5 user-menu-chevron"></i>
                 </button>
                 <div class="user-menu-dropdown" id="userMenuDropdown" role="menu">
+                    {% if not demo_mode %}
                     <div class="user-menu-section">
                         <div class="user-menu-label">Уровень</div>
                         <div class="user-menu-level">
@@ -86,6 +87,7 @@
                             <span>{{ plan_label|default('Бесплатный') }}</span>
                         </div>
                     </div>
+                    {% endif %}
                     <a href="{{ base_path }}/profile/{{ user }}?user={{ user }}" class="user-menu-item" role="menuitem">
                         <i data-lucide="user" class="w-4 h-4"></i>
                         <span>Мой профиль</span>
@@ -94,10 +96,12 @@
                         <i data-lucide="user-cog" class="w-4 h-4"></i>
                         <span>Аккаунт</span>
                     </a>
+                    {% if not demo_mode %}
                     <a href="{{ base_path }}/pricing?user={{ user }}" class="user-menu-item" role="menuitem">
                         <i data-lucide="credit-card" class="w-4 h-4"></i>
                         <span>Тарифы</span>
                     </a>
+                    {% endif %}
                     <a href="{{ base_path }}/logout" class="user-menu-item user-menu-item-muted" role="menuitem">
                         <i data-lucide="log-out" class="w-4 h-4"></i>
                         <span>Выйти</span>
@@ -436,6 +440,7 @@
             z-index: 330;
         }
         .user-menu.open .user-menu-dropdown { display: block; }
+        .user-menu-demo-access { font-size: 11px; }
         .user-menu-section {
             padding: 8px 10px 12px;
             border-bottom: 1px solid var(--glass-border);

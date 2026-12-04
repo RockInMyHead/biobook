@@ -1,0 +1,25 @@
+[Unit]
+Description=Lab-Journal demo
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=biobook-demo
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/biobook-demo
+Environment=BASE_PATH=/demo LABJOURNAL_DEMO=1 SITE_ORIGIN=https://labjournal.tech
+Environment=COOKIE_SECURE=true NOTEBOOKS_PATH=/var/lib/biobook-demo/data/notebooks
+Environment=LAB_PLANNER_ENABLED=1 EXPERIMENT_GRAPH_ENABLED=1 DAILY_REPORT_ENABLED=0
+Environment=PYTHONDONTWRITEBYTECODE=1 HF_HOME=/var/lib/biobook-demo/cache/huggingface
+EnvironmentFile=/etc/biobook-demo.env
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+InaccessiblePaths=-/opt/bio-notebook/web/data -/etc/biobook.env -/workspace/notebooks
+UMask=0077
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
