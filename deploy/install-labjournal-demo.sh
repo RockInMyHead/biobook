@@ -31,9 +31,11 @@ install -m 0600 "$stage/demo.env" /etc/biobook-demo.env
 
 systemctl daemon-reload
 systemctl restart biobook-demo
-code=$(curl -sS -I -o /dev/null -w '%{http_code}' --retry 8 --retry-connrefused \
-    --retry-delay 2 --retry-max-time 30 --max-time 8 http://127.0.0.1:3017/demo/)
-test "$code" = 302
+if ! code=$(curl -sS -I -o /dev/null -w '%{http_code}' --retry 8 --retry-connrefused \
+    --retry-delay 2 --retry-max-time 30 --max-time 8 http://127.0.0.1:3017/demo/) || [[ "$code" != 302 ]]; then
+    journalctl -u biobook-demo -n 40 --no-pager
+    exit 1
+fi
 systemctl enable biobook-demo
 
 # Insert a single include in the active canonical vhost.
