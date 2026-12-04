@@ -9059,8 +9059,8 @@ async def wiki_page(request: Request, user: str, exp_id: str, db: Session = Depe
     exp = db.query(ExperimentDB).filter(ExperimentDB.id == exp_id).first()
     if not exp:
         return HTMLResponse("Experiment not found", status_code=404)
-    pages = db.query(WikiPageDB).filter(WikiPageDB.exp_id == exp_id).order_by(WikiPageDB.updated_at.desc()).all()
-    pages = sorted(pages, key=lambda p: (0 if _wiki_page_is_agent(p) else 1, -(p.updated_at or p.created_at or "")))
+    pages = db.query(WikiPageDB).filter(WikiPageDB.exp_id == exp_id).all()
+    pages.sort(key=lambda page: (_wiki_page_is_agent(page), page.updated_at or page.created_at or ""), reverse=True)
     session_user = get_session_username(request)
     is_owner = session_user == user if session_user else False
     return templates.TemplateResponse(

@@ -724,6 +724,21 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(200, owner.get(agent_url).status_code)
         self.assertIn(self.m.WIKI_AGENT_TITLE, owner.get(agent_url).text)
 
+        with self.m.SessionLocal() as db:
+            db.query(self.m.WikiPageDB).filter_by(id=agent_page_id).one().updated_at = "2026-01-01T10:00:00"
+            db.query(self.m.WikiPageDB).filter_by(id=page_id).one().updated_at = "2026-02-01T10:00:00"
+            legacy_page = self.m.WikiPageDB(
+                exp_id=exp, title="Страница без даты обновления", created_at="2026-03-01T10:00:00", updated_at="",
+            )
+            db.add(legacy_page)
+            db.flush()
+            legacy_page_id = legacy_page.id
+            db.commit()
+
+        hub = owner.get(wiki_hub)
+        self.assertEqual(200, hub.status_code)
+        self.assertEqual([agent_page_id, legacy_page_id, page_id], [page.id for page in hub.context["pages"]])
+
         empty_sync = owner.post(self.prefix + "/api/wiki/agent/sync", json={"exp_id": "missing"})
         self.assertEqual(404, empty_sync.status_code)
 
