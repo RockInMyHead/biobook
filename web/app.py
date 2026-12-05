@@ -2883,6 +2883,36 @@ NOTEBOOKS_BASE = os.environ.get("NOTEBOOKS_PATH", "/workspace/notebooks")
 # Visible landing FAQ and FAQPage JSON-LD must match word-for-word (see FAQ in index.html).
 FAQ_LANDING: list[dict[str, str | bool]] = [
     {
+        "question": "Что такое электронный лабораторный журнал для студента?",
+        "answer": (
+            "Это онлайн-тетрадь для опытов: протокол, расчёты, фото страниц и итоговый отчёт DOCX или PDF. "
+            "Lab-Journal заточен под учёбу; корпоративный ELN для GLP — отдельная история."
+        ),
+        "answer_html": (
+            "Это онлайн-тетрадь для опытов: протокол, расчёты, фото страниц и итоговый отчёт DOCX или PDF. "
+            f'<a href="{BASE_PATH}/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/" style="color:#0e7490">'
+            "Подробнее в гайде для студента</a>; "
+            f'<a href="{BASE_PATH}/sravnenie-elektronnyh-laboratornyh-zhurnalov/" style="color:#0e7490">'
+            "чем ELN отличается от Word</a>."
+        ),
+    },
+    {
+        "question": "Как оформить лабораторную работу и отчёт?",
+        "answer": (
+            "Сверьтеся с методичкой: титул, цель, ход, расчёты, вывод. В Lab-Journal этапы уже в журнале — "
+            "выгрузите отчёт в Word или PDF и подправьте оформление."
+        ),
+        "answer_html": (
+            "Сверьтеся с методичкой кафедры. Пошагово: "
+            f'<a href="{BASE_PATH}/guides/kak-oformit-otchet-laboratornoy/" style="color:#0e7490">'
+            "как оформить отчёт</a>, "
+            f'<a href="{BASE_PATH}/guides/oformlenie-laboratornoy-raboty-trebovaniya-primer/" style="color:#0e7490">'
+            "требования к лабораторной</a>, "
+            f'<a href="{BASE_PATH}/guides/vyvod-laboratornoy-raboty/" style="color:#0e7490">'
+            "вывод к работе</a>."
+        ),
+    },
+    {
         "question": "Сколько стоят тарифы?",
         "demo_hide": True,
         "answer": (

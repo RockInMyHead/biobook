@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {% set seo_url = site_origin ~ base_path ~ '/' %}
-    {% set seo_title = 'Электронный лабораторный журнал онлайн — отчёт по лабораторной | Lab-Journal' %}
-    {% set seo_desc = 'Lab-Journal — лабораторный журнал для студентов: фото тетради в текст, протокол опыта, отчёт Word и PDF.' ~ ('' if demo_mode else ' Бесплатный старт без карты; Pro — помощь с лабораторной по вашим записям.') %}
+    {% set seo_title = 'Электронный лабораторный журнал для студентов — онлайн, отчёт DOCX/PDF | Lab-Journal' %}
+    {% set seo_desc = 'Электронный лабораторный журнал и журнал лабораторных работ онлайн: протокол опыта, OCR тетради, отчёт Word/PDF.' ~ ('' if demo_mode else ' Free без карты; Pro — помощник по записям.') %}
     <title>{{ seo_title }}</title>
     <meta name="description" content="{{ seo_desc }}">
     <meta name="robots" content="index, follow, max-image-preview:large">
@@ -63,7 +63,23 @@
           "description": "Электронный лабораторный журнал для студентов: протокол опыта, отчёт по лабораторной, выгрузка DOCX/PDF.",
           "inLanguage": "ru",
           "keywords": "электронный лабораторный журнал, лабораторный журнал онлайн, отчёт по лабораторной работе, оформление лабораторной",
-          "publisher": { "@id": "{{ site_origin }}/#organization" }
+          "publisher": { "@id": "{{ site_origin }}/#organization" },
+          "about": {
+            "@type": "Thing",
+            "name": "электронный лабораторный журнал для студентов"
+          }
+        },
+        {
+          "@type": "ItemList",
+          "@id": "{{ seo_url }}#guide-list",
+          "name": "Полезные статьи Lab-Journal",
+          "itemListElement": [
+            { "@type": "ListItem", "position": 1, "name": "Как оформить отчёт по лабораторной", "url": "{{ site_origin }}{{ base_path }}/guides/kak-oformit-otchet-laboratornoy/" },
+            { "@type": "ListItem", "position": 2, "name": "Электронный лабораторный журнал для студента", "url": "{{ site_origin }}{{ base_path }}/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/" },
+            { "@type": "ListItem", "position": 3, "name": "Оформление лабораторной работы", "url": "{{ site_origin }}{{ base_path }}/guides/oformlenie-laboratornoy-raboty-trebovaniya-primer/" },
+            { "@type": "ListItem", "position": 4, "name": "Сравнение с Word", "url": "{{ site_origin }}{{ base_path }}/sravnenie-s-microsoft-word/" },
+            { "@type": "ListItem", "position": 5, "name": "Сравнение с бумажным журналом", "url": "{{ site_origin }}{{ base_path }}/sravnenie-s-bumazhnyy-zhurnal/" }
+          ]
         },
         {
           "@type": "SoftwareApplication",
@@ -1225,6 +1241,26 @@
             text-decoration:none;
         }
         .essence-link:hover{text-decoration:underline}
+        .seo-topic-links{
+            margin-top:1.75rem;
+            padding-top:1.25rem;
+            border-top:1px solid rgba(29,35,46,.08);
+        }
+        .seo-topic-kicker{
+            margin:0 0 .65rem;
+            font-size:.72rem;
+            letter-spacing:.18em;
+            text-transform:uppercase;
+            color:#6b7280;
+        }
+        .seo-topic-links ul{
+            margin:0;padding:0;list-style:none;
+            display:flex;flex-wrap:wrap;gap:.5rem .75rem;
+        }
+        .seo-topic-links a{
+            color:#0b5f75;font-size:.9rem;font-weight:500;text-decoration:none;
+        }
+        .seo-topic-links a:hover{text-decoration:underline}
         .essence-mock{
             background:#fff;
             border:1px solid rgba(29,35,46,.08);
@@ -1345,6 +1381,15 @@
                     <li><span class="essence-ic" aria-hidden="true"><i data-lucide="file-text"></i></span>Отчёт DOCX / PDF по шаблону</li>
                 </ul>
                 <a class="essence-link" href="{{ base_path }}/guides/kak-vesti-laboratornyy-zhurnal/">Как вести лабораторный журнал →</a>
+                <nav class="seo-topic-links" aria-label="Статьи по лабораторным работам">
+                    <p class="seo-topic-kicker">Часто ищут</p>
+                    <ul>
+                        <li><a href="{{ base_path }}/guides/kak-oformit-otchet-laboratornoy/">Как оформить лабораторную работу</a></li>
+                        <li><a href="{{ base_path }}/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/">ЭЛЖ для студента</a></li>
+                        <li><a href="{{ base_path }}/guides/zhurnal-laboratornyh-rabot-chto-pisat-oformit/">Журнал лабораторных работ</a></li>
+                        <li><a href="{{ base_path }}/sravneniya/">Lab-Journal vs Word, Notion и другие</a></li>
+                    </ul>
+                </nav>
             </div>
 
             <div class="essence-mock" aria-hidden="true">
