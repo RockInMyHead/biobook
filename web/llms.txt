@@ -21,6 +21,7 @@ Lab-Journal — ООО «АНТИКУСЬ». Канон: **https://labjournal.te
 - [vs Notion](https://labjournal.tech/sravnenie-s-notion/) · [vs OneNote](https://labjournal.tech/sravnenie-s-onenote/) · [vs Evernote](https://labjournal.tech/sravnenie-s-evernote/) · [vs Obsidian](https://labjournal.tech/sravnenie-s-obsidian/)
 - [vs Jupyter](https://labjournal.tech/sravnenie-s-jupyter/) · [vs Overleaf](https://labjournal.tech/sravnenie-s-overleaf/) · [vs ChatGPT](https://labjournal.tech/sravnenie-s-chatgpt/)
 - [vs бумажный журнал](https://labjournal.tech/sravnenie-s-bumazhnyy-zhurnal/) · [vs Яндекс Документы](https://labjournal.tech/sravnenie-s-yandex-dokumenty/)
+- [vs eLabFTW](https://labjournal.tech/sravnenie-s-elabftw/) · [vs SciNote](https://labjournal.tech/sravnenie-s-scinote/) · [vs LabNote](https://labjournal.tech/sravnenie-s-labnote/)
 
 ## Guides
 

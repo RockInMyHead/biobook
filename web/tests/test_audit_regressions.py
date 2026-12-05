@@ -761,6 +761,16 @@ class AuditRegressions(unittest.TestCase):
         xml = client.get(self.prefix + "/sitemap.xml").text
         self.assertIn("/sravneniya/", xml)
         self.assertIn("/sravnenie-s-google-docs/", xml)
+        self.assertIn("/sravnenie-s-elabftw/", xml)
+        self.assertIn("/sravnenie-s-scinote/", xml)
+        self.assertIn("/sravnenie-s-labnote/", xml)
+
+    def test_compare_elabftw_returns_200(self):
+        client = TestClient(self.m.app, base_url="https://testserver")
+        self.addCleanup(client.close)
+        response = client.get(self.prefix + "/sravnenie-s-elabftw/")
+        self.assertEqual(200, response.status_code)
+        self.assertIn("eLabFTW", response.text)
 
     def test_compare_hub_returns_200(self):
         client = TestClient(self.m.app, base_url="https://testserver")
