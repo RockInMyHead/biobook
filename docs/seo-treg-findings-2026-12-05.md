@@ -38,7 +38,34 @@
 
 ~3 referring domains, ~103 pages to domain (молодой профиль). Рост — гайды, GitHub, каталоги.
 
+## После волны 3 (compare eLabFTW / SciNote / LabNote, deploy `b364d16`, ~$0.06 treg)
+
+### Код
+- Страницы: `/sravnenie-s-elabftw/`, `/sravnenie-s-scinote/`, `/sravnenie-s-labnote/`
+- Перелинковка: хаб `/sravneniya/`, `llms.txt`, `ai.txt`, гайд для студента, главная «Часто ищут», хаб ELN.
+
+### Google SERP (Cloro, gl=RU, hl=ru)
+
+| Запрос | labjournal.tech в топ-15 | Заметка |
+|--------|--------------------------|---------|
+| Lab-Journal vs eLabFTW | нет | топ — elabftw.net, PMC, GitHub |
+| Lab-Journal SciNote студент | нет | SciNote blog, маркетплейсы «lab notebook» |
+| электронный лабораторный журнал lab-note | **#6** | hub `/sravnenie-elektronnyh-laboratornyh-zhurnalov/`; #1 lab-note.ru |
+
+Новые URL `/sravnenie-s-labnote/` в SERP по этим трём запросам **не появились** (ожидаемо сразу после деплоя).
+
+### ChatGPT (Cloro, country=US)
+
+| Промпт | Новые compare URL в sources |
+|--------|----------------------------|
+| Лучший ЭЛЖ для студента в России | **нет** (eLabFTW, Notion, LabNote lab-note.ru…) |
+| Lab-Journal vs eLabFTW для лабораторной | **нет** (просит ссылку на конкретный Lab-Journal; sources — elabftw.net, GitHub) |
+
+Баланс treg после прогона: **~$0.94**.
+
+Сырые ответы: `biobook/rea/w3-serp-*.json`, `biobook/rea/w3-chatgpt-*.json` (локально, без коммита).
+
 ## Дальше (treg)
+- Повторить AI-промпты через 2–4 недели после индексации compare URL.
 - Яндекс / Search Console (бренд и RU не-бренд).
-- AI visibility: 10–15 buyer-промптов (cloro/perplexity), ~$0.5.
 - Исторические ranked keywords при появлении трафика в Google.
