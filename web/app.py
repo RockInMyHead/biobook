@@ -3473,6 +3473,26 @@ def _public_guide_articles() -> list[dict]:
 
 
 MARKETING_PAGES: dict[str, dict] = {
+    "labjournal-tech": {
+        "slug": "labjournal-tech",
+        "h1": "Lab-Journal на labjournal.tech",
+        "seo_title": "labjournal.tech — официальный сайт Lab-Journal",
+        "description": "Что такое labjournal.tech: учебный электронный лабораторный журнал Lab-Journal, канонический URL, тарифы и ссылки для цитирования.",
+        "published": "2026-12-05",
+        "updated": "2026-12-05",
+        "body_file": "labjournal-tech-body.html",
+        "page_kind": "about",
+    },
+    "dlya-kafedry": {
+        "slug": "dlya-kafedry",
+        "h1": "LabOS — Lab-Journal для кафедры",
+        "seo_title": "Электронный лабораторный журнал для кафедры и вуза (LabOS)",
+        "description": "LabOS: журнал опытов для студентов, роли и договор для кафедры. Заявка на внедрение Lab-Journal на labjournal.tech.",
+        "published": "2026-12-05",
+        "updated": "2026-12-05",
+        "body_file": "dlya-kafedry-body.html",
+        "page_kind": "about",
+    },
     "sravnenie-elektronnyh-laboratornyh-zhurnalov": {
         "slug": "sravnenie-elektronnyh-laboratornyh-zhurnalov",
         "h1": "Какой электронный лабораторный журнал выбрать",
@@ -3781,16 +3801,31 @@ async def robots_txt():
 
 def _build_llms_full_txt() -> str:
     base = f"{SITE_ORIGIN}{BASE_PATH}"
+    start_urls = [
+        (f"{base}/", "Главная — продукт и тарифы"),
+        (f"{base}/labjournal-tech/", "Официальный сайт labjournal.tech (entity)"),
+        (f"{base}/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/", "ЭЛЖ для студента"),
+        (f"{base}/sravneniya/", "Хаб сравнений"),
+        (f"{base}/dlya-kafedry/", "LabOS для кафедры"),
+    ]
     lines = [
         "# Lab-Journal — полный указатель публичных страниц",
         "",
         f"> Канонический сайт: {SITE_ORIGIN}",
         "",
-        "## Product",
-        f"- [{SITE_ORIGIN}/]({base}/): электронный лабораторный журнал (ELN), OCR, ИИ-агент, тарифы",
-        "",
-        "## Guides",
+        "## Start here (GEO)",
     ]
+    for url, desc in start_urls:
+        lines.append(f"- [{desc}]({url})")
+    lines.extend(
+        [
+            "",
+            "## Product",
+            f"- [{SITE_ORIGIN}/]({base}/): электронный лабораторный журнал (ELN), OCR, ИИ-агент, тарифы",
+            "",
+            "## Guides",
+        ]
+    )
     for art in sorted(GUIDE_ARTICLES.values(), key=lambda a: a.get("published", "")):
         if not guide_is_public(art) or not _load_guide_body_html(art["slug"]).strip():
             continue
@@ -3867,7 +3902,7 @@ def _strip_simple_html(text: str) -> str:
     return re.sub(r"<[^>]+>", "", text or "").strip()
 
 
-def _extract_marketing_faq_from_html(html: str) -> list[dict[str, str]]:
+def _extract_faq_from_html(html: str) -> list[dict[str, str]]:
     if not html:
         return []
     faqs: list[dict[str, str]] = []
@@ -3940,7 +3975,7 @@ def _marketing_page_json_ld(page: dict) -> str:
                 "description": "Информационный обзор; продукт Lab-Journal — на главной.",
             }
         )
-    faq_items = _extract_marketing_faq_from_html(page.get("body_html") or "")
+    faq_items = _extract_faq_from_html(page.get("body_html") or "")
     if faq_items:
         graph.append(
             {
@@ -4077,39 +4112,53 @@ def _guide_article_json_ld(article: dict) -> str:
         image_url = f"{SITE_ORIGIN}{BASE_PATH}/static/{hero}"
     else:
         image_url = f"{SITE_ORIGIN}{BASE_PATH}/static/og-image.png"
-    data = {
-        "@context": "https://schema.org",
-        "@graph": [
+    graph: list[dict] = [
+        {
+            "@type": "BreadcrumbList",
+            "@id": f"{page_url}#breadcrumb",
+            "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "Главная", "item": f"{SITE_ORIGIN}/"},
+                {"@type": "ListItem", "position": 2, "name": "Lab-Journal", "item": f"{SITE_ORIGIN}{BASE_PATH}/"},
+                {"@type": "ListItem", "position": 3, "name": "Статьи", "item": f"{SITE_ORIGIN}{BASE_PATH}/guides/"},
+                {"@type": "ListItem", "position": 4, "name": headline, "item": page_url},
+            ],
+        },
+        {
+            "@type": "Article",
+            "@id": f"{page_url}#article",
+            "headline": headline,
+            "description": article["description"],
+            "datePublished": article["published"],
+            "dateModified": article["updated"],
+            "author": {"@id": org_id},
+            "publisher": {"@id": org_id},
+            "about": {"@id": software_id},
+            "image": image_url,
+            "articleSection": "Статьи",
+            "keywords": "лабораторный журнал, лабораторная работа, отчёт, электронный журнал",
+            "mainEntityOfPage": page_url,
+            "url": page_url,
+            "breadcrumb": {"@id": f"{page_url}#breadcrumb"},
+            "inLanguage": "ru",
+        },
+    ]
+    faq_items = _extract_faq_from_html(article.get("body_html") or "")
+    if faq_items:
+        graph.append(
             {
-                "@type": "BreadcrumbList",
-                "@id": f"{page_url}#breadcrumb",
-                "itemListElement": [
-                    {"@type": "ListItem", "position": 1, "name": "Главная", "item": f"{SITE_ORIGIN}/"},
-                    {"@type": "ListItem", "position": 2, "name": "Lab-Journal", "item": f"{SITE_ORIGIN}{BASE_PATH}/"},
-                    {"@type": "ListItem", "position": 3, "name": "Статьи", "item": f"{SITE_ORIGIN}{BASE_PATH}/guides/"},
-                    {"@type": "ListItem", "position": 4, "name": headline, "item": page_url},
+                "@type": "FAQPage",
+                "@id": f"{page_url}#faq",
+                "mainEntity": [
+                    {
+                        "@type": "Question",
+                        "name": item["question"],
+                        "acceptedAnswer": {"@type": "Answer", "text": item["answer"]},
+                    }
+                    for item in faq_items
                 ],
-            },
-            {
-                "@type": "Article",
-                "@id": f"{page_url}#article",
-                "headline": headline,
-                "description": article["description"],
-                "datePublished": article["published"],
-                "dateModified": article["updated"],
-                "author": {"@id": org_id},
-                "publisher": {"@id": org_id},
-                "about": {"@id": software_id},
-                "image": image_url,
-                "articleSection": "Статьи",
-                "keywords": "лабораторный журнал, лабораторная работа, отчёт, электронный журнал",
-                "mainEntityOfPage": page_url,
-                "url": page_url,
-                "breadcrumb": {"@id": f"{page_url}#breadcrumb"},
-                "inLanguage": "ru",
-            },
-        ],
-    }
+            }
+        )
+    data = {"@context": "https://schema.org", "@graph": graph}
     return json.dumps(data, ensure_ascii=False)
 
 

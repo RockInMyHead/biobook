@@ -11,6 +11,8 @@ Lab-Journal — ООО «АНТИКУСЬ». Канон: **https://labjournal.te
 ## Product (canonical for «электронный лабораторный журнал»)
 
 - [Главная](https://labjournal.tech/): **электронный лабораторный журнал** — продукт, отчёт по лабораторной, тарифы (#ceny), FAQ
+- [labjournal.tech — что это](https://labjournal.tech/labjournal-tech/): официальный сайт и факты для цитирования (GEO)
+- [LabOS для кафедры](https://labjournal.tech/dlya-kafedry/): заявка на внедрение для вуза
 - [Тарифы](https://labjournal.tech/#ceny): Free · Pro · LabOS
 - [Регистрация](https://labjournal.tech/login?mode=register): бесплатный старт
 

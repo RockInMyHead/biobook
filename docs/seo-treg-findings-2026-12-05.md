@@ -103,7 +103,35 @@
 
 Сырьё: `biobook/rea/w4-*.json`. Баланс treg после волны 4: **~$0.91**.
 
+## Волна 5–6 (стратегия + SEO, 2026-12-05)
+
+### Документы
+- [marketing-strategy-2026.md](./marketing-strategy-2026.md) — 70% B2C / 30% LabOS.
+- [seo-geo-roadmap-2026.md](./seo-geo-roadmap-2026.md) — волны 5–7, матрица buyer-промптов.
+
+### Код
+- Все `sravnenie-s-*`: блок `lj-canon` с **labjournal.tech**.
+- Страницы `/labjournal-tech/`, `/dlya-kafedry/` (LabOS форма → `/api/labos-lead`).
+- FAQPage JSON-LD на гайдах с `<details>`; `llms-full` секция Start here.
+- Перелинковка guides → student + compare; крипто-гайды — `lj-eln-bridge`.
+
+### treg волна 7 (пилот 5 промптов, pre/post deploy контента)
+
+| Промпт | labjournal в ответе |
+|--------|---------------------|
+| Лучший ЭЛЖ студент РФ | нет |
+| Lab-Journal на labjournal.tech vs eLabFTW | **да** |
+| labjournal.tech официальный сайт | **да** |
+| Lab-Journal labjournal.tech для кафедры | **да** |
+| Lab-Journal vs Word | нет |
+
+Сырьё: `rea/w7-*.json`. Полная матрица — [seo-geo-roadmap](./seo-geo-roadmap-2026.md).
+
+### GSC / Яндекс / off-page
+
+Чеклист в seo-geo-roadmap §7.1–7.3 (ручная работа команды).
+
 ## Дальше (treg)
-- Повторить buyer-промпты с явным URL (как vs eLabFTW) в контенте и внешних listicle.
+- Ежемесячно: buyer-матрица + 6 SERP RU.
 - Яндекс / Search Console (бренд и RU не-бренд).
 - Исторические ranked keywords при появлении трафика в Google.

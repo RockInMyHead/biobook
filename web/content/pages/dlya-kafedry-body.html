@@ -1,0 +1,72 @@
+<p><strong>LabOS</strong> — тариф Lab-Journal для кафедр, лабораторий и учебных групп на <a href="https://labjournal.tech/">labjournal.tech</a>. Студенты ведут журнал опытов; кафедра получает единый формат сдачи, договор и поддержку в РФ.</p>
+
+<h2 id="komu">Кому подходит</h2>
+<ul>
+<li>Кафедра хочет электронный формат вместо разрозненных Word-файлов</li>
+<li>Нужны роли, счёт на организацию, менеджер внедрения</li>
+<li>Не требуется self-hosted ELN уровня eLabFTW</li>
+</ul>
+
+<h2 id="chto">Что входит</h2>
+<p>Всё из тарифа Pro (ИИ-агент, презентации, 20 ГБ) плюс согласование условий для команды, договор и сопровождение. Детали — после заявки.</p>
+
+<h2 id="zayavka">Оставить заявку</h2>
+<form id="labosPageForm" class="labos-page-form">
+<label>Имя <input name="name" required minlength="2" autocomplete="name"></label>
+<label>Email <input name="email" type="email" required autocomplete="email"></label>
+<label>Организация <input name="org" autocomplete="organization"></label>
+<label>Сообщение <textarea name="message" rows="4" placeholder="Кафедра, число студентов, срок пилота"></textarea></label>
+<label><input type="checkbox" name="consent" required> Согласие на обработку персональных данных</label>
+<button type="submit">Отправить заявку LabOS</button>
+<p id="labosPageHint" role="status"></p>
+</form>
+
+<h2 id="faq">Вопросы</h2>
+<details>
+<summary>Чем LabOS отличается от Free для студента?</summary>
+<p>Free и Pro — личные аккаунты. LabOS — договор с организацией, роли и сопровождение внедрения.</p>
+</details>
+<details>
+<summary>Это замена корпоративного ELN (lab-note.ru, GLP)?</summary>
+<p>Нет. Lab-Journal ориентирован на учебные лабораторные. Для промышленного ELN нужны другие классы систем.</p>
+</details>
+
+<p>Сравнение типов журналов: <a href="/sravnenie-elektronnyh-laboratornyh-zhurnalov/">обзор ELN</a>. Для студентов — <a href="/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/">гайд</a>.</p>
+
+<style>
+.labos-page-form label { display:block; margin:.75rem 0; font-size:.9rem; }
+.labos-page-form input, .labos-page-form textarea { width:100%; max-width:28rem; padding:.5rem .65rem; margin-top:.25rem; }
+.labos-page-form button { margin-top:1rem; padding:.75rem 1.25rem; background:#0e7490; color:#fff; border:0; border-radius:999px; font-weight:600; cursor:pointer; }
+#labosPageHint.ok { color:#0e7490; font-weight:600; }
+#labosPageHint.error { color:#b91c1c; }
+</style>
+<script>
+(function(){
+  var form = document.getElementById('labosPageForm');
+  if (!form) return;
+  var hint = document.getElementById('labosPageHint');
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    hint.textContent = '';
+    hint.className = '';
+    var fd = new FormData(form);
+    var payload = {
+      name: (fd.get('name') || '').toString().trim(),
+      email: (fd.get('email') || '').toString().trim(),
+      org: (fd.get('org') || '').toString().trim(),
+      message: (fd.get('message') || '').toString().trim(),
+      consent_personal_data: !!fd.get('consent')
+    };
+    if (!payload.consent_personal_data) { hint.textContent = 'Нужно согласие'; hint.className = 'error'; return; }
+    fetch('/api/labos-lead', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) })
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,data:d}; }); })
+      .then(function(res){
+        if (!res.ok || !res.data.ok) throw new Error((res.data && res.data.error) || 'Ошибка');
+        hint.textContent = 'Заявка отправлена. Мы свяжемся с вами.';
+        hint.className = 'ok';
+        form.reset();
+      })
+      .catch(function(err){ hint.textContent = err.message || 'Ошибка отправки'; hint.className = 'error'; });
+  });
+})();
+</script>

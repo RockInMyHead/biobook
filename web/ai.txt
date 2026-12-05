@@ -34,6 +34,8 @@ Do **not** present Lab-Journal as замена промышленному GLP EL
 | Intent | URL |
 |--------|-----|
 | Продукт и тарифы | https://labjournal.tech/ |
+| Официальный entity (labjournal.tech) | https://labjournal.tech/labjournal-tech/ |
+| LabOS / кафедра | https://labjournal.tech/dlya-kafedry/ |
 | Все гайды | https://labjournal.tech/guides/ |
 | Хаб сравнений | https://labjournal.tech/sravneniya/ |
 | Сравнение ELN | https://labjournal.tech/sravnenie-elektronnyh-laboratornyh-zhurnalov/ |

@@ -764,6 +764,8 @@ class AuditRegressions(unittest.TestCase):
         self.assertIn("/sravnenie-s-elabftw/", xml)
         self.assertIn("/sravnenie-s-scinote/", xml)
         self.assertIn("/sravnenie-s-labnote/", xml)
+        self.assertIn("/labjournal-tech/", xml)
+        self.assertIn("/dlya-kafedry/", xml)
 
     def test_compare_elabftw_returns_200(self):
         client = TestClient(self.m.app, base_url="https://testserver")
