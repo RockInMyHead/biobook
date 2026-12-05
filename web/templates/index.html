@@ -58,7 +58,8 @@
           "alternateName": [
             "Электронный лабораторный журнал Lab-Journal",
             "ELN Lab-Journal",
-            "лабораторный журнал онлайн"
+            "лабораторный журнал онлайн",
+            "labjournal.tech"
           ],
           "description": "Электронный лабораторный журнал для студентов: протокол опыта, отчёт по лабораторной, выгрузка DOCX/PDF.",
           "inLanguage": "ru",
@@ -78,15 +79,18 @@
             { "@type": "ListItem", "position": 2, "name": "Электронный лабораторный журнал для студента", "url": "{{ site_origin }}{{ base_path }}/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/" },
             { "@type": "ListItem", "position": 3, "name": "Оформление лабораторной работы", "url": "{{ site_origin }}{{ base_path }}/guides/oformlenie-laboratornoy-raboty-trebovaniya-primer/" },
             { "@type": "ListItem", "position": 4, "name": "Сравнение с Word", "url": "{{ site_origin }}{{ base_path }}/sravnenie-s-microsoft-word/" },
-            { "@type": "ListItem", "position": 5, "name": "Сравнение с бумажным журналом", "url": "{{ site_origin }}{{ base_path }}/sravnenie-s-bumazhnyy-zhurnal/" }
+            { "@type": "ListItem", "position": 5, "name": "Сравнение с бумажным журналом", "url": "{{ site_origin }}{{ base_path }}/sravnenie-s-bumazhnyy-zhurnal/" },
+            { "@type": "ListItem", "position": 6, "name": "Lab-Journal и eLabFTW", "url": "{{ site_origin }}{{ base_path }}/sravnenie-s-elabftw/" },
+            { "@type": "ListItem", "position": 7, "name": "Все сравнения", "url": "{{ site_origin }}{{ base_path }}/sravneniya/" }
           ]
         },
         {
           "@type": "SoftwareApplication",
           "@id": "{{ seo_url }}#software",
           "name": "Lab-Journal",
-          "alternateName": "Электронный лабораторный журнал Lab-Journal",
+          "alternateName": ["Электронный лабораторный журнал Lab-Journal", "labjournal.tech"],
           "url": "{{ seo_url }}",
+          "identifier": "{{ seo_url }}",
           "description": {{ schema_product_desc | tojson }},
           "applicationCategory": "EducationalApplication",
           "applicationSubCategory": "Electronic Lab Notebook",

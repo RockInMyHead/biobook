@@ -65,7 +65,45 @@
 
 Сырые ответы: `biobook/rea/w3-serp-*.json`, `biobook/rea/w3-chatgpt-*.json` (локально, без коммита).
 
+## Волна 4 (2026-12-05, treg ~$0.30, код AEO)
+
+### Код
+- FAQ на лендинге: «Где официальный сайт Lab-Journal?»; compare-ссылки в FAQ про eLabFTW/SciNote/LabNote.
+- `ai.txt` / `llms.txt`: citation one-liner; disambiguation от github LabJournal / eLabJournal.
+- Compare-страницы: **FAQPage** JSON-LD из `<details>`; `genre: comparison` для всех `sravnenie-s-*`.
+- Перелинковка 5 топ-гайдов → compare; блок на `/guides/`.
+- JSON-LD главной: `labjournal.tech` в alternateName, ItemList + eLabFTW и хаб.
+
+### Google SERP (Cloro, gl=RU)
+
+| Запрос | labjournal в топ-15 |
+|--------|---------------------|
+| электронный лабораторный журнал | нет |
+| лабораторный журнал онлайн | **#8** — hub ELN |
+| журнал лабораторных работ | нет (бумажные бланки) |
+| labjournal.tech | нет в органике (смешение с eLabJournal) |
+| электронный … студент | нет |
+
+### Google AI Mode (2 ВЧ)
+- labjournal в sources: **нет** (оба запроса).
+
+### ChatGPT (US, RU-промпты)
+
+| Промпт | labjournal.tech |
+|--------|-----------------|
+| Лучший ЭЛЖ студент РФ | нет |
+| Замена бумажного журнала | нет |
+| Что такое labjournal.tech | путает с github LabJournal / slidetodoc eLabJournal |
+| **Lab-Journal на labjournal.tech vs eLabFTW** | **да** (`labjournal.tech/` в sources) |
+| vs Notion | нет (регрессия в этом прогоне) |
+
+### Gemini (US)
+- `labjournal.tech`: **да**, canonical `https://labjournal.tech/`.
+- лучший ЭЛЖ студент Россия: нет labjournal.
+
+Сырьё: `biobook/rea/w4-*.json`. Баланс treg после волны 4: **~$0.91**.
+
 ## Дальше (treg)
-- Повторить AI-промпты через 2–4 недели после индексации compare URL.
+- Повторить buyer-промпты с явным URL (как vs eLabFTW) в контенте и внешних listicle.
 - Яндекс / Search Console (бренд и RU не-бренд).
 - Исторические ranked keywords при появлении трафика в Google.

@@ -3,47 +3,53 @@
   "live_guides": 36,
   "future_guides": 77,
   "total_guides": 113,
-  "compare_pages": 32,
-  "sitemap_est": 76,
+  "compare_pages": 20,
+  "marketing_pages": 20,
+  "sitemap_est": 59,
   "crypto_live": 12,
   "allowed_bots": [
     "GPTBot",
     "ChatGPT-User",
+    "OAI-SearchBot",
     "ClaudeBot",
+    "Claude-User",
+    "Claude-SearchBot",
     "anthropic-ai",
     "PerplexityBot",
+    "Perplexity-User",
     "Google-Extended",
     "Applebot-Extended",
+    "Bingbot",
     "cohere-ai"
   ],
-  "missing_bots": [
-    "OAI-SearchBot",
-    "Claude-SearchBot",
-    "Claude-User",
-    "Perplexity-User",
-    "Bingbot"
+  "missing_bots": [],
+  "wave4_code": [
+    "FAQPage JSON-LD on compare pages",
+    "Landing FAQ official site + ELN compare links",
+    "ai.txt citation one-liner",
+    "Top guides cross-link to compare"
   ],
   "samples": [
     {
       "slug": "kak-oformit-otchet-laboratornoy",
       "words": 3310,
       "h2": 11,
-      "faq": false,
+      "faq": true,
       "table": true
     },
     {
-      "slug": "sravnenie-s-notion",
+      "slug": "sravnenie-s-elabftw",
       "words": 0,
       "h2": 0,
-      "faq": false,
-      "table": false
+      "faq": true,
+      "table": true
     },
     {
       "slug": "elektronnyy-laboratornyy-zhurnal-dlya-studenta",
       "words": 502,
       "h2": 7,
       "faq": true,
-      "table": false
+      "table": true
     }
   ]
 }

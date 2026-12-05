@@ -2896,15 +2896,30 @@ FAQ_LANDING: list[dict[str, str | bool]] = [
         ),
     },
     {
-        "question": "Это eLabJournal, eLabFTW или LabNote?",
+        "question": "Где официальный сайт Lab-Journal?",
         "answer": (
-            "Нет. Lab-Journal — отдельный продукт для студентов: веб-журнал, OCR, отчёт DOCX/PDF. "
-            "Корпоративные ELN и промышленные платформы — другой класс решений."
+            f"Канонический адрес продукта — {SITE_ORIGIN}/ (электронный лабораторный журнал для студентов, ООО «АНТИКУСЬ»). "
+            "Регистрация и тарифы — на главной."
         ),
         "answer_html": (
-            "Нет, это другой продукт. Lab-Journal заточен под учёбу; "
+            f'Официальный сайт — <a href="{SITE_ORIGIN}/" style="color:#0e7490">{SITE_ORIGIN}</a> '
+            "(Lab-Journal, электронный журнал для студентов). "
+            f'<a href="{BASE_PATH}/login?mode=register" style="color:#0e7490">Бесплатная регистрация</a>.'
+        ),
+    },
+    {
+        "question": "Это eLabJournal, eLabFTW или LabNote?",
+        "answer": (
+            "Нет. Lab-Journal на labjournal.tech — отдельный учебный продукт (OCR, отчёт DOCX/PDF). "
+            "eLabFTW, SciNote и LabNote (lab-note.ru) — другие ELN; для студента см. сравнения на сайте."
+        ),
+        "answer_html": (
+            "Нет, это другой продукт. Для студента — Lab-Journal; корпоративные ELN — отдельно: "
+            f'<a href="{BASE_PATH}/sravnenie-s-elabftw/" style="color:#0e7490">vs eLabFTW</a>, '
+            f'<a href="{BASE_PATH}/sravnenie-s-scinote/" style="color:#0e7490">vs SciNote</a>, '
+            f'<a href="{BASE_PATH}/sravnenie-s-labnote/" style="color:#0e7490">vs LabNote</a>. '
             f'<a href="{BASE_PATH}/sravnenie-elektronnyh-laboratornyh-zhurnalov/" style="color:#0e7490">'
-            "сравнение типов ELN</a> помогает отличить студенческий журнал от корпоративного."
+            "Обзор типов ELN</a>."
         ),
     },
     {
@@ -3539,6 +3554,7 @@ MARKETING_PAGES: dict[str, dict] = {
         "published": "2026-12-02",
         "updated": "2026-12-02",
         "body_file": "sravneniya-body.html",
+        "page_kind": "comparison",
     },
     "sravnenie-s-bumazhnyy-zhurnal": {
         "slug": "sravnenie-s-bumazhnyy-zhurnal",
@@ -3847,12 +3863,42 @@ def _marketing_page_resolved(slug: str) -> dict | None:
     return page
 
 
+def _strip_simple_html(text: str) -> str:
+    return re.sub(r"<[^>]+>", "", text or "").strip()
+
+
+def _extract_marketing_faq_from_html(html: str) -> list[dict[str, str]]:
+    if not html:
+        return []
+    faqs: list[dict[str, str]] = []
+    for match in re.finditer(
+        r"<details>\s*<summary>(.*?)</summary>\s*<p>(.*?)</p>\s*</details>",
+        html,
+        flags=re.IGNORECASE | re.DOTALL,
+    ):
+        question = _strip_simple_html(match.group(1))
+        answer = _strip_simple_html(match.group(2))
+        if question and answer:
+            faqs.append({"question": question, "answer": answer})
+    return faqs
+
+
+def _marketing_page_is_comparison(page: dict) -> bool:
+    slug = page.get("slug") or ""
+    return (
+        page.get("page_kind") == "comparison"
+        or slug.startswith("sravnenie-s-")
+        or slug in ("sravnenie-elektronnyh-laboratornyh-zhurnalov", "sravneniya")
+    )
+
+
 def _marketing_page_json_ld(page: dict) -> str:
     page_url = f"{SITE_ORIGIN}{BASE_PATH}/{page['slug']}/"
     org_id = f"{SITE_ORIGIN}/#organization"
     software_id = f"{SITE_ORIGIN}{BASE_PATH}/#software"
     headline = page.get("h1") or page["seo_title"]
     home_url = f"{SITE_ORIGIN}{BASE_PATH}/"
+    is_comparison = _marketing_page_is_comparison(page)
     graph: list[dict] = [
         {
             "@type": "BreadcrumbList",
@@ -3879,9 +3925,10 @@ def _marketing_page_json_ld(page: dict) -> str:
             "inLanguage": "ru",
         },
     ]
-    if page.get("page_kind") == "comparison" or page.get("slug") == "sravnenie-elektronnyh-laboratornyh-zhurnalov":
+    if is_comparison:
         graph[1]["genre"] = "comparison"
-        graph[1]["keywords"] = "сравнение ELN, обзор лабораторных журналов"
+        graph[1]["keywords"] = page.get("description") or "сравнение ELN, лабораторный журнал"
+    if page.get("slug") == "sravnenie-elektronnyh-laboratornyh-zhurnalov":
         graph.append(
             {
                 "@type": "WebPage",
@@ -3891,6 +3938,22 @@ def _marketing_page_json_ld(page: dict) -> str:
                 "isPartOf": {"@id": f"{SITE_ORIGIN}/#website"},
                 "relatedLink": home_url,
                 "description": "Информационный обзор; продукт Lab-Journal — на главной.",
+            }
+        )
+    faq_items = _extract_marketing_faq_from_html(page.get("body_html") or "")
+    if faq_items:
+        graph.append(
+            {
+                "@type": "FAQPage",
+                "@id": f"{page_url}#faq",
+                "mainEntity": [
+                    {
+                        "@type": "Question",
+                        "name": item["question"],
+                        "acceptedAnswer": {"@type": "Answer", "text": item["answer"]},
+                    }
+                    for item in faq_items
+                ],
             }
         )
     data = {"@context": "https://schema.org", "@graph": graph}

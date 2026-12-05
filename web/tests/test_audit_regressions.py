@@ -771,6 +771,8 @@ class AuditRegressions(unittest.TestCase):
         response = client.get(self.prefix + "/sravnenie-s-elabftw/")
         self.assertEqual(200, response.status_code)
         self.assertIn("eLabFTW", response.text)
+        self.assertIn('"@type":"FAQPage"', response.text.replace(" ", ""))
+        self.assertIn("Заменяет ли Lab-Journal eLabFTW?", response.text)
 
     def test_compare_hub_returns_200(self):
         client = TestClient(self.m.app, base_url="https://testserver")

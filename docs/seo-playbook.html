@@ -40,12 +40,12 @@
 <body>
 <header>
   <h1>Lab-Journal · labjournal.tech</h1>
-  <div class="meta">5 дек 2026 · RU (+ US не проверен) · оценки трафика и AI — не проверены (бесплатный режим)</div>
+  <div class="meta">5 дек 2026 · RU + treg волна 4 · детали в <code>seo-treg-findings-2026-12-05.md</code></div>
 </header>
 <div class="kpis">
-  <div class="kpi"><b>76</b><span>URL в sitemap</span></div>
+  <div class="kpi"><b>59</b><span>URL в sitemap</span></div>
   <div class="kpi"><b>36</b><span>гайды в индексе</span></div>
-  <div class="kpi"><b>32</b><span>страницы compare</span></div>
+  <div class="kpi"><b>20</b><span>marketing (compare+hub)</span></div>
   <div class="kpi"><b>77</b><span>гайдов в очереди</span></div>
 </div>
 <nav class="tabs" role="tablist">
@@ -63,7 +63,7 @@
     <thead><tr><th>Раздел</th><th>В индексе</th><th>В очереди</th><th>Заметка</th></tr></thead>
     <tbody>
       <tr><td>/guides/</td><td>36</td><td>77</td><td>drip 2–7/день (MSK), всего 113 тел</td></tr>
-      <tr><td>/sravnenie-*</td><td>32</td><td>—</td><td>GEO: «Lab-Journal vs …»</td></tr>
+      <tr><td>/sravnenie-*</td><td>20</td><td>—</td><td>GEO: vs Word/Notion/eLabFTW… + FAQ schema (волна 4)</td></tr>
       <tr><td>Главная + хабы</td><td>3</td><td>—</td><td>/, /guides/, /sravneniya/</td></tr>
       <tr><td>Legal</td><td>~5</td><td>—</td><td>оферта, privacy, реквизиты</td></tr>
     </tbody>
@@ -95,7 +95,7 @@
     <thead><tr><th>Раздел</th><th>Опубликовано</th><th>В sitemap</th><th>Hit rate</th></tr></thead>
     <tbody>
       <tr><td>Guides</td><td>113</td><td>36</td><td>32% live</td></tr>
-      <tr><td>Compare</td><td>32</td><td>32</td><td>100%</td></tr>
+      <tr><td>Compare</td><td>20</td><td>20</td><td>100%</td></tr>
     </tbody>
   </table>
   <h2>Шаблон страниц (мы видим в HTML)</h2>
@@ -133,8 +133,8 @@
     </tbody>
   </table>
   <h2>Упоминания в ChatGPT / Gemini / Perplexity</h2>
-  <p class="lead"><span class="bad">Не проверено</span> — нужны D6/D7 (cloro / perplexity через treg, ~$0.5–2).</p>
-  <p class="footnote">llms.txt и robots обновлены в репозитории (дек 2026).</p>
+  <p class="lead"><span class="ok">Частично (treg волна 4)</span> — Gemini и ChatGPT с явным URL <code>labjournal.tech</code> цитируют сайт; buyer-промпты без URL — eLabFTW/Notion. Сводка: findings §волна 4.</p>
+  <p class="footnote">llms.txt, ai.txt (citation one-liner), robots — дек 2026.</p>
 </section>
 
 <section id="playbook" class="panel">
@@ -152,8 +152,8 @@
     <thead><tr><th>#</th><th>Ход</th><th>Тег</th><th>На чём</th><th>Действие</th></tr></thead>
     <tbody>
       <tr><td>4</td><td>Держать drip</td><td><span class="pill tag-seo">SEO</span></td><td>77 в очереди</td><td>2–7/день; не открывать все URL разом</td></tr>
-      <tr><td>5</td><td>Усилить compare</td><td><span class="pill tag-seo">SEO</span></td><td>32 vs-страницы</td><td>Внутренние ссылки с гайдов на релевантный compare</td></tr>
-      <tr><td>6</td><td>FAQ на длинных гайдах</td><td><span class="pill tag-aeo">AEO</span></td><td>Шаблон страниц</td><td>FAQ-block + schema на топовых URL без FAQ</td></tr>
+      <tr><td>5</td><td>Усилить compare</td><td><span class="pill tag-seo">SEO</span></td><td>20 marketing URL</td><td><strong>Волна 4:</strong> ссылки с 5 топ-гайдов + хаб на /guides/</td></tr>
+      <tr><td>6</td><td>FAQ schema на compare</td><td><span class="pill tag-aeo">AEO</span></td><td>app.py</td><td><strong>Сделано</strong> FAQPage из &lt;details&gt; на vs-страницах</td></tr>
     </tbody>
   </table>
   <h2>Длинный срок</h2>
