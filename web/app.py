@@ -2883,6 +2883,31 @@ NOTEBOOKS_BASE = os.environ.get("NOTEBOOKS_PATH", "/workspace/notebooks")
 # Visible landing FAQ and FAQPage JSON-LD must match word-for-word (see FAQ in index.html).
 FAQ_LANDING: list[dict[str, str | bool]] = [
     {
+        "question": "Lab-Journal — это журнал из Escape from Tarkov?",
+        "answer": (
+            "Нет. Lab-Journal на labjournal.tech — сервис электронного лабораторного журнала "
+            "для студентов (ООО «АНТИКУСЬ»), не игровой предмет и не Fandom-статья."
+        ),
+        "answer_html": (
+            "Нет. <strong>Lab-Journal</strong> на "
+            f'<a href="{SITE_ORIGIN}/" style="color:#0e7490">labjournal.tech</a> — '
+            "электронный журнал для учёбы и отчётов по лабораторным, "
+            "не связан с игрой Escape from Tarkov."
+        ),
+    },
+    {
+        "question": "Это eLabJournal, eLabFTW или LabNote?",
+        "answer": (
+            "Нет. Lab-Journal — отдельный продукт для студентов: веб-журнал, OCR, отчёт DOCX/PDF. "
+            "Корпоративные ELN и промышленные платформы — другой класс решений."
+        ),
+        "answer_html": (
+            "Нет, это другой продукт. Lab-Journal заточен под учёбу; "
+            f'<a href="{BASE_PATH}/sravnenie-elektronnyh-laboratornyh-zhurnalov/" style="color:#0e7490">'
+            "сравнение типов ELN</a> помогает отличить студенческий журнал от корпоративного."
+        ),
+    },
+    {
         "question": "Что такое электронный лабораторный журнал для студента?",
         "answer": (
             "Это онлайн-тетрадь для опытов: протокол, расчёты, фото страниц и итоговый отчёт DOCX или PDF. "

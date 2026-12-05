@@ -23,6 +23,21 @@
 - Блок «Часто ищут» + ItemList schema на главной.
 - Перелинковка на compare-хаб и топ-гайды.
 
+## ChatGPT (Cloro, country=US, RU-промпты, 2026-12-05)
+
+| Промпт | Упоминает labjournal.tech |
+|--------|---------------------------|
+| Лучший ЭЛЖ для студента в России | **нет** (elabFTW, SciNote…) |
+| Что за labjournal.tech | да, но путает с eLabJournal |
+| Замена бумажного журнала | нет (Notion, OneNote…) |
+| Lab-Journal vs Notion | **да**, цитирует labjournal.tech |
+
+Правки: disambiguation в `ai.txt`, FAQ, герой главной, таблица в гайде для студента.
+
+## Backlinks (treg summary)
+
+~3 referring domains, ~103 pages to domain (молодой профиль). Рост — гайды, GitHub, каталоги.
+
 ## Дальше (treg)
 - Яндекс / Search Console (бренд и RU не-бренд).
 - AI visibility: 10–15 buyer-промптов (cloro/perplexity), ~$0.5.

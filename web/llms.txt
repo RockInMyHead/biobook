@@ -4,7 +4,7 @@
 
 Темы, которые закрывают гайды (RU): электронный лабораторный журнал, лабораторный журнал онлайн, журнал лабораторных работ, отчёт по лабораторной работе, оформление лабораторной работы, протокол лабораторного опыта.
 
-Lab-Journal — ООО «АНТИКУСЬ». Bio-Notebook, bionotebook.ru и anticus.tech/bio-notebook/ редиректят на labjournal.tech. Тарифы: **Free** 0 ₽ (без карты, без ИИ-агента), **Pro** 319 ₽/мес (ИИ-агент, PPTX, 20 ГБ), **LabOS** по заявке. НДС не облагается.
+Lab-Journal — ООО «АНТИКУСЬ». Канон: **https://labjournal.tech** (не Escape from Tarkov, не eLabJournal/eLabFTW). Bio-Notebook, bionotebook.ru и anticus.tech/bio-notebook/ редиректят на labjournal.tech. Тарифы: **Free** 0 ₽ (без карты, без ИИ-агента), **Pro** 319 ₽/мес (ИИ-агент, PPTX, 20 ГБ), **LabOS** по заявке. НДС не облагается.
 
 ## Product (canonical for «электронный лабораторный журнал»)
 
