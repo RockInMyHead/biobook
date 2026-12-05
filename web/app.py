@@ -3202,7 +3202,7 @@ GUIDE_ARTICLES: dict[str, dict] = {
         "h1": "Как рассчитать падение биткоина",
         "h1_em": "в учётной системе и таблице",
         "kicker": "// Расчёты и данные",
-        "seo_title": "Как рассчитать падение биткоина: формула %, просадка, таблица",
+        "seo_title": "Как рассчитать падение биткоина: формула %, журнал Lab-Journal",
         "title": "Как рассчитать падение биткоина в системе",
         "description": "Процент падения BTC, просадка от максимума, таблица в Excel и оформление расчёта. Формулы, пример и типичные ошибки. Учебный материал, не инвестиционный совет.",
         "published": "2026-12-03",
@@ -3653,11 +3653,16 @@ async def robots_txt():
     ai_agents = (
         "GPTBot",
         "ChatGPT-User",
+        "OAI-SearchBot",
         "ClaudeBot",
+        "Claude-User",
+        "Claude-SearchBot",
         "anthropic-ai",
         "PerplexityBot",
+        "Perplexity-User",
         "Google-Extended",
         "Applebot-Extended",
+        "Bingbot",
         "cohere-ai",
     )
     blocks = [

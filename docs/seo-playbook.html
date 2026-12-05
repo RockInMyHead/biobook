@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lab-Journal — SEO/AEO playbook (бесплатный срез)</title>
+  <style>
+    :root { --accent:#2563eb; --border:#e5e7eb; --muted:#6b7280; --ok:#059669; --bad:#dc2626; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:14px/1.45 Inter,system-ui,sans-serif; color:#111; background:#fff; }
+  header { padding:16px 20px; border-bottom:1px solid var(--border); }
+  header h1 { margin:0 0 4px; font-size:18px; }
+  header .meta { color:var(--muted); font-size:12px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:16px 20px; border-bottom:1px solid var(--border); }
+  @media(max-width:640px){ .kpis{ grid-template-columns:repeat(2,1fr);} }
+  .kpi { border:1px solid var(--border); padding:12px; border-radius:8px; }
+  .kpi b { display:block; font-size:22px; color:var(--accent); }
+  .kpi span { font-size:11px; text-transform:uppercase; color:var(--muted); letter-spacing:.04em; }
+  nav.tabs { display:flex; gap:0; border-bottom:1px solid var(--border); position:sticky; top:0; background:#fff; z-index:2; overflow:auto; }
+  nav.tabs button { border:0; background:transparent; padding:12px 16px; cursor:pointer; font:inherit; white-space:nowrap; border-bottom:2px solid transparent; }
+  nav.tabs button.active { border-bottom-color:var(--accent); color:var(--accent); font-weight:600; }
+  main { padding:16px 20px 48px; max-width:1100px; }
+  .panel { display:none; }
+  .panel.active { display:block; }
+  h2 { font-size:15px; margin:24px 0 8px; }
+  p.lead { margin:0 0 16px; max-width:70ch; }
+  table { width:100%; border-collapse:collapse; margin:8px 0 16px; font-size:13px; }
+  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); border-bottom:1px solid var(--border); padding:8px 6px; }
+  td { border-bottom:1px solid var(--border); padding:8px 6px; vertical-align:top; }
+  a { color:var(--accent); }
+  .bar { height:8px; background:var(--accent); border-radius:4px; min-width:2px; }
+  .bar-wrap { background:#f3f4f6; border-radius:4px; overflow:hidden; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; border:1px solid var(--border); font-size:12px; margin:2px 4px 2px 0; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:#b45309; }
+  .footnote { color:var(--muted); font-size:12px; margin-top:24px; }
+  .tag-seo { background:#eff6ff; color:#1d4ed8; }
+  .tag-aeo { background:#ecfdf5; color:#047857; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Lab-Journal · labjournal.tech</h1>
+  <div class="meta">5 дек 2026 · RU (+ US не проверен) · оценки трафика и AI — не проверены (бесплатный режим)</div>
+</header>
+<div class="kpis">
+  <div class="kpi"><b>76</b><span>URL в sitemap</span></div>
+  <div class="kpi"><b>36</b><span>гайды в индексе</span></div>
+  <div class="kpi"><b>32</b><span>страницы compare</span></div>
+  <div class="kpi"><b>77</b><span>гайдов в очереди</span></div>
+</div>
+<nav class="tabs" role="tablist">
+  <button type="button" class="active" data-tab="overview">Обзор</button>
+  <button type="button" data-tab="stage">Стадия</button>
+  <button type="button" data-tab="seo">SEO</button>
+  <button type="button" data-tab="aeo">AEO</button>
+  <button type="button" data-tab="playbook">Playbook</button>
+</nav>
+<main>
+<section id="overview" class="panel active">
+  <p class="lead">Мы видим сильный программный контур: <strong>compare</strong> + <strong>guides</strong> + файлы для LLM. Числа визитов и ключевые слова из Google не снимались (нужен платный DataForSEO / treg).</p>
+  <h2>Инвентарь разделов</h2>
+  <table>
+    <thead><tr><th>Раздел</th><th>В индексе</th><th>В очереди</th><th>Заметка</th></tr></thead>
+    <tbody>
+      <tr><td>/guides/</td><td>36</td><td>77</td><td>drip 2–7/день (MSK), всего 113 тел</td></tr>
+      <tr><td>/sravnenie-*</td><td>32</td><td>—</td><td>GEO: «Lab-Journal vs …»</td></tr>
+      <tr><td>Главная + хабы</td><td>3</td><td>—</td><td>/, /guides/, /sravneniya/</td></tr>
+      <tr><td>Legal</td><td>~5</td><td>—</td><td>оферта, privacy, реквизиты</td></tr>
+    </tbody>
+  </table>
+  <div class="bar-wrap" aria-hidden="true">
+    <div class="bar" style="width:47%"></div>
+  </div>
+  <p class="footnote">Доля гайдов в sitemap ≈ 47% (36 из 76 URL). Источник: код репозитория + расписание <code>wordstat_publish_schedule.json</code>, дата «сегодня» MSK.</p>
+</section>
+
+<section id="stage" class="panel">
+  <h2>Когда начали SEO</h2>
+  <p class="lead"><span class="warn">Не проверено</span> — нет снимков ranked keywords (D13). По коду: ядро ELN-гайдов и compare раньше; волна Wordstat (~85 тем) + крипто-кластер; drip с 2026-12-03.</p>
+  <table>
+    <thead><tr><th>Период</th><th>Что видим</th><th>Оценка стадии</th></tr></thead>
+    <tbody>
+      <tr><td>до 2026-12</td><td>~28 «ядровых» гайдов + 32 compare</td><td>ранний рост, мало бренда</td></tr>
+      <tr><td>2026-12-03+</td><td>+2–7 гайдов/день Wordstat</td><td>масштабирование long-tail</td></tr>
+      <tr><td>сейчас</td><td>12 крипто-гайдов уже в индексе</td><td>наш guess: расширение вне ELN</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="seo" class="panel">
+  <h2>Трафик Google</h2>
+  <p class="lead"><span class="bad">Не проверено</span> — нужны <code>dataforseo.google.domain.ranked_keywords</code> (treg, ~$0.02+).</p>
+  <h2>Разделы (без визитов)</h2>
+  <table>
+    <thead><tr><th>Раздел</th><th>Опубликовано</th><th>В sitemap</th><th>Hit rate</th></tr></thead>
+    <tbody>
+      <tr><td>Guides</td><td>113</td><td>36</td><td>32% live</td></tr>
+      <tr><td>Compare</td><td>32</td><td>32</td><td>100%</td></tr>
+    </tbody>
+  </table>
+  <h2>Шаблон страниц (мы видим в HTML)</h2>
+  <table>
+    <thead><tr><th>Пример URL</th><th>Слов</th><th>H2</th><th>Таблица</th><th>FAQ</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://labjournal.tech/guides/kak-oformit-otchet-laboratornoy/">…/kak-oformit-otchet-laboratornoy/</a></td><td>3310</td><td>11</td><td>✓</td><td>—</td></tr>
+      <tr><td><a href="https://labjournal.tech/guides/elektronnyy-laboratornyy-zhurnal-dlya-studenta/">…/elektronnyy-laboratornyy-zhurnal-dlya-studenta/</a></td><td>502</td><td>7</td><td>—</td><td>✓</td></tr>
+      <tr><td><a href="https://labjournal.tech/sravnenie-s-notion/">…/sravnenie-s-notion/</a></td><td>294</td><td>5</td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <p class="footnote">Гайды: SSR, canonical, Article JSON-LD, <code>rel=describedby</code> → llms.txt. Compare — короче, таблицы сравнения.</p>
+  <h2>Ссылки</h2>
+  <p class="lead"><span class="bad">Не проверено</span> — backlinks (D5).</p>
+</section>
+
+<section id="aeo" class="panel">
+  <h2>Доступ для AI</h2>
+  <table>
+    <thead><tr><th>Проверка</th><th></th><th>Доказательство</th></tr></thead>
+    <tbody>
+      <tr><td>llms.txt</td><td class="ok">✓</td><td>/llms.txt</td></tr>
+      <tr><td>llms-full.txt</td><td class="ok">✓</td><td>динамический список гайдов</td></tr>
+      <tr><td>ai.txt</td><td class="ok">✓</td><td>политика цитирования</td></tr>
+      <tr><td>sitemap.xml</td><td class="ok">✓</td><td>только public guides</td></tr>
+      <tr><td>Текст без JS</td><td class="ok">✓</td><td>FastAPI + шаблоны</td></tr>
+      <tr><td>GPTBot / ChatGPT-User</td><td class="ok">✓</td><td>robots Allow /</td></tr>
+      <tr><td>ClaudeBot / anthropic-ai</td><td class="ok">✓</td><td>robots</td></tr>
+      <tr><td>PerplexityBot</td><td class="ok">✓</td><td>robots</td></tr>
+      <tr><td>Google-Extended</td><td class="ok">✓</td><td>robots</td></tr>
+      <tr><td>OAI-SearchBot</td><td class="ok">✓</td><td>robots Allow /</td></tr>
+      <tr><td>Claude-SearchBot / Claude-User</td><td class="ok">✓</td><td>robots</td></tr>
+      <tr><td>Perplexity-User</td><td class="ok">✓</td><td>robots</td></tr>
+      <tr><td>Bingbot</td><td class="ok">✓</td><td>robots (Copilot crawl)</td></tr>
+    </tbody>
+  </table>
+  <h2>Упоминания в ChatGPT / Gemini / Perplexity</h2>
+  <p class="lead"><span class="bad">Не проверено</span> — нужны D6/D7 (cloro / perplexity через treg, ~$0.5–2).</p>
+  <p class="footnote">llms.txt и robots обновлены в репозитории (дек 2026).</p>
+</section>
+
+<section id="playbook" class="panel">
+  <h2>Короткий срок</h2>
+  <table>
+    <thead><tr><th>#</th><th>Ход</th><th>Тег</th><th>На чём</th><th>Действие</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Search/user-боты в robots</td><td><span class="pill tag-aeo">AEO</span></td><td>app.py</td><td><strong>Сделано</strong> в коде</td></tr>
+      <tr><td>2</td><td>llms.txt без SEO-служебки</td><td><span class="pill tag-aeo">AEO</span></td><td>llms.txt</td><td><strong>Сделано</strong> + блок «Расчёты и журнал»</td></tr>
+      <tr><td>3</td><td>Крипто ↔ ELN</td><td><span class="pill tag-seo">SEO</span></td><td>guides</td><td><strong>Частично:</strong> llms-хаб, seo_title BTC</td></tr>
+    </tbody>
+  </table>
+  <h2>Средний срок</h2>
+  <table>
+    <thead><tr><th>#</th><th>Ход</th><th>Тег</th><th>На чём</th><th>Действие</th></tr></thead>
+    <tbody>
+      <tr><td>4</td><td>Держать drip</td><td><span class="pill tag-seo">SEO</span></td><td>77 в очереди</td><td>2–7/день; не открывать все URL разом</td></tr>
+      <tr><td>5</td><td>Усилить compare</td><td><span class="pill tag-seo">SEO</span></td><td>32 vs-страницы</td><td>Внутренние ссылки с гайдов на релевантный compare</td></tr>
+      <tr><td>6</td><td>FAQ на длинных гайдах</td><td><span class="pill tag-aeo">AEO</span></td><td>Шаблон страниц</td><td>FAQ-block + schema на топовых URL без FAQ</td></tr>
+    </tbody>
+  </table>
+  <h2>Длинный срок</h2>
+  <table>
+    <thead><tr><th>#</th><th>Ход</th><th>Тег</th><th>На чём</th><th>Действие</th></tr></thead>
+    <tbody>
+      <tr><td>7</td><td>Платный REA + Search Console</td><td><span class="pill tag-seo">SEO</span></td><td>—</td><td>treg login → ranked keywords, AI prompts, полный Sankey по визитам</td></tr>
+      <tr><td>8</td><td>Не копировать</td><td>—</td><td>—</td><td>Массовые одинаковые страницы без спроса; спам-ссылки</td></tr>
+    </tbody>
+  </table>
+  <p class="footnote">Стоимость этого отчёта: <strong>$0</strong> (только код + robots/llms). Полный skill: <code>seo-playbook.html</code> с Sankey и AI — до ~$8 через treg.</p>
+</section>
+</main>
+<script>
+document.querySelectorAll('nav.tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+</script>
+</body>
+</html>

@@ -750,6 +750,8 @@ class AuditRegressions(unittest.TestCase):
         self.addCleanup(client.close)
         body = client.get(self.prefix + "/robots.txt").text
         self.assertIn("GPTBot", body)
+        self.assertIn("OAI-SearchBot", body)
+        self.assertIn("Perplexity-User", body)
         self.assertIn("llms-full.txt", body)
         self.assertIn("ai.txt", body)
 

@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-05",
+  "live_guides": 36,
+  "future_guides": 77,
+  "total_guides": 113,
+  "compare_pages": 32,
+  "sitemap_est": 76,
+  "crypto_live": 12,
+  "allowed_bots": [
+    "GPTBot",
+    "ChatGPT-User",
+    "ClaudeBot",
+    "anthropic-ai",
+    "PerplexityBot",
+    "Google-Extended",
+    "Applebot-Extended",
+    "cohere-ai"
+  ],
+  "missing_bots": [
+    "OAI-SearchBot",
+    "Claude-SearchBot",
+    "Claude-User",
+    "Perplexity-User",
+    "Bingbot"
+  ],
+  "samples": [
+    {
+      "slug": "kak-oformit-otchet-laboratornoy",
+      "words": 3310,
+      "h2": 11,
+      "faq": false,
+      "table": true
+    },
+    {
+      "slug": "sravnenie-s-notion",
+      "words": 0,
+      "h2": 0,
+      "faq": false,
+      "table": false
+    },
+    {
+      "slug": "elektronnyy-laboratornyy-zhurnal-dlya-studenta",
+      "words": 502,
+      "h2": 7,
+      "faq": true,
+      "table": false
+    }
+  ]
+}
