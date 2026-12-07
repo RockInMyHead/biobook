@@ -274,6 +274,74 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(404, self.request("member").get(link).status_code)
         self.assertEqual(401, self.request().get(link).status_code)
 
+    def test_control_report_keeps_reagent_snapshot_and_excludes_cell_errors(self):
+        owner = self.request("owner")
+        member = self.request("member")
+        exp, node, stage_url = self.experiment(owner)
+        registry = self.prefix + "/api/reagents"
+        data = {"name": "Контрольный раствор DEMO-R01", "supplier": "Демо-реестр",
+                "amount": "100", "unit": "мл"}
+        reagent_id = owner.post(registry, json=data).json()["id"]
+        private_id = member.post(registry, json={"name": "Чужая карточка"}).json()["id"]
+        save_url = self.prefix + "/api/node/save"
+        note = {"exp_id": exp, "node_id": node, "revision": 0}
+        denied = owner.post(save_url, json={**note, "html": f"<span DATA-REAGENT-ID={private_id}></span>"})
+        self.assertEqual(403, denied.status_code)
+        html = (
+            '<div class="code-cell"><div class="code-output">Ошибка в строке 3</div></div>'
+            "<p>Источник: control.csv<br>Образец: DEMO-01<br>Повторы: 9,80; 10,00; 10,20"
+            "<br>Число повторов: 3<br>Среднее: 10,00 мг/л<br>Стандартное отклонение: 0,20 мг/л</p>"
+            f'<p><span data-reagent-id="{reagent_id}">Неверный снимок</span></p>'
+        )
+        self.assertEqual(200, owner.post(save_url, json={**note, "html": html}).status_code)
+        with self.m.SessionLocal() as db:
+            original_note = db.query(self.m.NodeNotesDB).filter_by(exp_id=exp, node_id=node).one().notes_html
+        self.assertEqual(200, owner.put(f"{registry}/{reagent_id}", json={"name": "Новое название"}).status_code)
+        self.assertEqual(200, owner.post(save_url, json={**note, "html": original_note, "revision": 1}).status_code)
+        self.assertIn(data["name"], owner.get(stage_url).text)
+        item = next(item for item in owner.get(registry, params={"user": "owner"}).json()["items"]
+                    if item["id"] == reagent_id)
+        self.assertEqual(("100", "мл"), (item["amount"], item["unit"]))
+        response = owner.get(self.prefix + f"/api/experiment/{exp}/report?format=docx&template=lab")
+        self.assertEqual(200, response.status_code)
+        document = Document(io.BytesIO(response.content))
+        content = "\n".join("".join(p._p.xpath(".//w:t/text()")) for p in document.paragraphs)
+        for expected in ("control.csv", "DEMO-01", "9,80; 10,00; 10,20", "Число повторов: 3",
+                         "10,00 мг/л", "0,20 мг/л", data["name"], data["supplier"]):
+            self.assertIn(expected, content)
+        for unexpected in ("Неверный снимок", "Новое название", "Ошибка в строке 3"):
+            self.assertNotIn(unexpected, content)
+        self.assertIn(self.m._inventory_target("reagent", reagent_id),
+                      {rel.target_ref for rel in document.part.rels.values() if rel.is_external})
+
+    def test_kernel_accepts_csv_from_current_experiment_only(self):
+        owner = self.request("owner")
+        exp, _, _ = self.experiment(owner)
+        other_exp, _, _ = self.experiment(owner)
+
+        def upload(exp_id, name):
+            response = owner.post(self.prefix + f"/api/experiment/{exp_id}/files/upload",
+                                  files={"file": (name, b"number\n42\n", "text/plain")})
+            self.assertEqual(200, response.status_code)
+            return response.json()["file_id"]
+
+        csv_id = upload(exp, "control.csv")
+        foreign_id = upload(other_exp, "foreign.csv")
+        text_id = upload(exp, "control.txt")
+        endpoint = self.prefix + "/api/kernel/execute"
+        body = {"exp_id": exp, "code": "print(42)"}
+        with mock.patch.object(self.m, "_run_kernel_subprocess", return_value=("42\n", False)) as runner:
+            for file_id, status in ((foreign_id, 404), (text_id, 400)):
+                self.assertEqual(status, owner.post(endpoint, json={**body, "file_id": file_id}).status_code)
+            self.assertFalse(runner.called)
+            self.assertEqual(200, owner.post(endpoint, json={**body, "file_id": csv_id}).status_code)
+            _, _, meta, uploaded_path = runner.call_args.args
+            self.assertEqual(("/input.csv", "control.csv"), (meta["CSV_PATH"], meta["CSV_FILENAME"]))
+            self.assertEqual(b"number\n42\n", Path(uploaded_path).read_bytes())
+            self.assertEqual(200, owner.post(endpoint, json=body).status_code)
+            self.assertIsNone(runner.call_args.args[2]["CSV_PATH"])
+            self.assertIsNone(runner.call_args.args[3])
+
     def test_team_workload_reports_authorized_tasks_and_updates_on_edit(self):
         from datetime import datetime, timedelta
         from zoneinfo import ZoneInfo

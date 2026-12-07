@@ -1004,6 +1004,17 @@
         }
         .run-btn:hover { filter: brightness(1.06); }
         .run-btn:disabled { opacity: 0.55; cursor: progress; filter: none; }
+        .cell-file-select {
+            min-height: 32px; max-width: min(220px, 42vw); padding: 0 .45rem;
+            border: 1px solid var(--nb-border); border-radius: 8px;
+            background: var(--nb-panel-solid); color: var(--nb-text);
+            font: 500 .75rem 'Inter', system-ui, sans-serif;
+        }
+        .insert-result-btn { min-height: 36px; margin-top: .55rem; }
+        .reagent-choice {
+            width: 100%; min-height: 44px; height: auto; padding: .55rem .7rem;
+            justify-content: flex-start; text-align: left; overflow-wrap: anywhere;
+        }
         .run-time {
             display: inline-flex; align-items: center; gap: 0.3rem;
             height: 24px; padding: 0 0.55rem; border-radius: 999px;
@@ -1162,6 +1173,9 @@
                         <button type="button" class="tool-btn primary" onclick="addCodeCell()" title="Ячейка кода">
                             <i data-lucide="code-2" class="w-4 h-4"></i><span class="tool-label">Код</span>
                         </button>
+                        <button type="button" class="tool-btn" onclick="openReagentPicker()" title="Добавить реактив">
+                            <i data-lucide="flask-conical" class="w-4 h-4"></i><span class="tool-label">Добавить реактив</span>
+                        </button>
                     </div>
 
                     <div class="tool-group">
@@ -1302,6 +1316,14 @@
             <a id="downloadSharedExport" class="tool-btn" hidden>Скачать файл</a>
             <form method="dialog"><button class="tool-btn">Закрыть</button></form>
         </div>
+    </dialog>
+    <dialog id="reagentPicker" class="note-dialog" aria-labelledby="reagentPickerTitle">
+        <h2 id="reagentPickerTitle">Добавить реактив</h2>
+        <label for="reagentSearch">Поиск по названию</label>
+        <input id="reagentSearch" type="search" class="form-input w-full" autocomplete="off" placeholder="Название реактива">
+        <div id="reagentChoices" role="group" aria-label="Доступные реактивы"></div>
+        <p id="reagentPickerStatus" role="status"></p>
+        <div class="note-dialog-actions"><form method="dialog"><button class="tool-btn">Закрыть</button></form></div>
     </dialog>
     {% endif %}
 
@@ -2729,9 +2751,10 @@
                     runBtn.className = 'run-btn';
                     runBtn.disabled = !editable;
                     if (!runBtn.querySelector('i')) {
-                        runBtn.innerHTML = '<i data-lucide="play" class="w-3.5 h-3.5"></i> Run';
+                        runBtn.innerHTML = '<i data-lucide="play" class="w-3.5 h-3.5"></i> Запустить';
                     }
                 }
+                configureCsvPicker(cell, editable);
                 const area = cell.querySelector('.code-editor');
                 if (area) {
                     area.readOnly = !editable;
@@ -2818,6 +2841,8 @@
             if (!editor.querySelector('.code-cell')) return editor.innerHTML;
             const clone = editor.cloneNode(true);
             clone.querySelectorAll('.code-hl, .run-time.is-running').forEach(el => el.remove());
+            clone.querySelectorAll('.cell-file-select, .insert-result-btn').forEach(el => el.remove());
+            clone.querySelectorAll('.code-editor').forEach(area => { area.textContent = area.value || ''; });
             clone.querySelectorAll('.run-btn[disabled]').forEach(el => el.removeAttribute('disabled'));
             return clone.innerHTML;
         }
@@ -2849,7 +2874,7 @@
                         <button type="button" class="cell-del-btn" title="Удалить ячейку" aria-label="Удалить ячейку">Удалить</button>
                         <div class="code-actions-right">
                             <button type="button" class="run-btn" title="Выполнить" data-cell-id="${cellId}">
-                                <i data-lucide="play" class="w-3.5 h-3.5"></i> Run
+                                <i data-lucide="play" class="w-3.5 h-3.5"></i> Запустить
                             </button>
                         </div>
                     </div>
@@ -2868,6 +2893,7 @@
         function mountCodeCell(cell, opts = {}) {
             const editor = getNoteEditor();
             if (!editor || !cell) return null;
+            configureCsvPicker(cell, editor.contentEditable === 'true');
 
             const textAfter = document.createElement('p');
             textAfter.innerHTML = '<br>';
@@ -3013,6 +3039,10 @@
             const outputArea = cell.querySelector('.code-output');
             const runBtn = cell.querySelector('.run-btn');
             if (runBtn?.disabled) return;
+            cell.querySelector('.insert-result-btn')?.remove();
+            const fileSelect = cell.querySelector('.cell-file-select');
+            const fileId = fileSelect?.value || null;
+            const source = fileId ? fileSelect.selectedOptions[0].textContent : null;
 
             const timeBadge = ensureRunTimeBadge(cell);
             const started = performance.now();
@@ -3034,21 +3064,32 @@
                 const resp = await fetch('{{ base_path }}/api/kernel/execute', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ exp_id, code, compute_unit: 'rtx4090' })
+                    body: JSON.stringify({ exp_id, code, compute_unit: 'rtx4090', file_id: fileId })
                 });
                 const data = await resp.json();
                 clearInterval(timer);
-                failed = !!data.error;
+                failed = !resp.ok || !!data.error;
                 if (failed) {
-                    outputArea.textContent = data.output || data.error || 'Ошибка';
+                    outputArea.textContent = data.output || data.detail || 'Ошибка выполнения';
                 } else {
                     renderCodeOutput(outputArea, data, false);
+                    if (data.output?.trim()) {
+                        const insert = document.createElement('button');
+                        insert.type = 'button';
+                        insert.className = 'tool-btn insert-result-btn';
+                        insert.textContent = 'Вставить результат в заметку';
+                        insert.addEventListener('click', () => {
+                            insert.disabled = true;
+                            insertCalculationResult(cell, data.output, source);
+                        });
+                        outputArea.appendChild(insert);
+                    }
                 }
                 outputArea.style.color = failed ? '#ef4444' : '#10b981';
             } catch (e) {
                 clearInterval(timer);
                 failed = true;
-                outputArea.innerText = 'Error connecting to kernel.';
+                outputArea.textContent = 'Не удалось связаться с Python. Попробуйте ещё раз.';
                 outputArea.style.color = '#ef4444';
             } finally {
                 clearInterval(timer);
@@ -3060,6 +3101,119 @@
                 }
                 autoSave();
             }
+        }
+
+        function configureCsvPicker(cell, editable) {
+            const run = cell.querySelector('.run-btn');
+            let select = cell.querySelector('.cell-file-select');
+            if (!editable || !run) {
+                select?.remove();
+                return;
+            }
+            if (select) return;
+            select = document.createElement('select');
+            select.className = 'cell-file-select';
+            select.setAttribute('aria-label', 'CSV-файл эксперимента');
+            select.title = 'Выбранный CSV доступен в Python по пути CSV_PATH';
+            select.append(new Option('Без файла', ''));
+            run.before(select);
+            loadExperimentCsvFiles(select);
+        }
+
+        let experimentCsvFiles;
+        async function loadExperimentCsvFiles(select) {
+            try {
+                experimentCsvFiles ??= fetch(`{{ base_path }}/api/experiment/${encodeURIComponent(exp_id)}/files`)
+                    .then(response => {
+                        if (!response.ok) throw new Error('Не удалось загрузить список файлов');
+                        return response.json();
+                    });
+                const files = await experimentCsvFiles;
+                for (const file of files.filter(item => /\.csv$/i.test(item.original_name || ''))) {
+                    const option = document.createElement('option');
+                    option.value = file.id;
+                    option.textContent = file.original_name;
+                    select.appendChild(option);
+                }
+            } catch (error) {
+                experimentCsvFiles = null;
+                const unavailable = new Option('Список CSV недоступен', '');
+                unavailable.disabled = true;
+                select.append(unavailable);
+            }
+        }
+
+        async function insertCalculationResult(cell, output, source) {
+            if (activeVersion) return;
+            const editor = getNoteEditor();
+            if (!editor) return;
+            const block = document.createElement('p');
+            block.className = 'calculation-result';
+            block.textContent = source ? `Источник: ${source}` : 'Результат Python';
+            for (const line of output.trim().split(/\r?\n/)) {
+                block.append(document.createElement('br'), line);
+            }
+            cell.after(block);
+            autoSave();
+            const saved = await flushAutosave();
+            if (saved) showSttToast('Результат добавлен и сохранён в заметке');
+        }
+
+        let reagentPickerItems = [];
+        async function openReagentPicker() {
+            const dialog = document.getElementById('reagentPicker');
+            const search = document.getElementById('reagentSearch');
+            const list = document.getElementById('reagentChoices');
+            const status = document.getElementById('reagentPickerStatus');
+            list.replaceChildren();
+            reagentPickerItems = [];
+            search.value = '';
+            search.disabled = true;
+            status.textContent = 'Загрузка…';
+            dialog.showModal();
+            try {
+                const response = await fetch(`{{ base_path }}/api/reagents?user=${encodeURIComponent({{ user | tojson }})}`);
+                if (!response.ok) throw new Error('Не удалось загрузить реактивы');
+                reagentPickerItems = (await response.json()).items || [];
+                renderReagentChoices();
+            } catch (error) { status.textContent = error.message; }
+            search.disabled = false;
+            if (dialog.open) search.focus();
+        }
+        function renderReagentChoices() {
+            const list = document.getElementById('reagentChoices');
+            const query = document.getElementById('reagentSearch').value.trim().toLocaleLowerCase('ru');
+            list.replaceChildren();
+            const items = reagentPickerItems.filter(item => (item.name || '').toLocaleLowerCase('ru').includes(query));
+            for (const item of items) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'tool-btn reagent-choice';
+                button.textContent = `${item.name || 'Без названия'} · ${item.supplier || 'Поставщик не указан'}`;
+                button.addEventListener('click', () => insertReagentSnapshot(item));
+                list.appendChild(button);
+            }
+            document.getElementById('reagentPickerStatus').textContent = items.length ? '' :
+                (query ? 'Ничего не найдено.' : 'В реестре пока нет реактивов.');
+        }
+        document.getElementById('reagentSearch')?.addEventListener('input', renderReagentChoices);
+        async function insertReagentSnapshot(item) {
+            if (activeVersion) return;
+            const span = document.createElement('span');
+            span.dataset.reagentId = String(item.id);
+            span.dataset.reagentName = String(item.name || '');
+            span.dataset.reagentSupplier = String(item.supplier || '');
+            span.contentEditable = 'false';
+            const link = document.createElement('a');
+            link.href = `{{ base_path }}/inventory/reagent/${encodeURIComponent(item.id)}`;
+            link.textContent = item.name || 'Без названия';
+            span.append('Реактив: ', link, ` · поставщик: ${item.supplier || 'не указан'}`);
+            const p = document.createElement('p');
+            p.append(span);
+            getNoteEditor().appendChild(p);
+            document.getElementById('reagentPicker').close();
+            autoSave();
+            if (await flushAutosave()) showSttToast('Реактив добавлен и сохранён в заметке');
         }
 
         function escapeHtml(s) {

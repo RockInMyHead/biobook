@@ -7109,6 +7109,10 @@ def _sanitize_note_attribute(tag: str, attribute: str, value: str) -> str | None
         return value if re.fullmatch(r"cell_[a-zA-Z0-9_-]{1,40}", value) else None
     if tag == "a" and attribute == "href" and value.lower().lstrip().startswith("data:"):
         return None
+    if tag == "span" and attribute in {"data-reagent-id", "data-reagent-name", "data-reagent-supplier"}:
+        if attribute == "data-reagent-id":
+            return value if re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", value) else None
+        return value
     if tag == "img" and attribute == "src":
         if value.lower().startswith("data:"):
             return value if re.match(r"^data:image/(png|jpeg|gif|webp);base64,", value, re.I) else None
@@ -7128,6 +7132,7 @@ def sanitize_note_html(value: str) -> str:
               "textarea", "tfoot", "th", "thead", "tr", "u", "ul"},
         attributes={"*": {"class", "style", "title", "contenteditable"},
                     "a": {"href"}, "img": {"src", "alt", "width", "height"},
+                    "span": {"data-reagent-id", "data-reagent-name", "data-reagent-supplier"},
                     "div": {"id"}, "button": {"type", "data-cell-id"},
                     "i": {"data-lucide"}, "textarea": {"placeholder", "spellcheck", "rows", "cols"},
                     "td": {"colspan", "rowspan"}, "th": {"colspan", "rowspan", "scope"}},
@@ -7165,9 +7170,44 @@ async def save_node_notes(request: Request, db: Session = Depends(get_db)):
     _owned_experiment(db, request, exp_id)
     if not isinstance(html, str):
         raise HTTPException(422, "Текст заметки должен быть строкой.")
+    if "data-reagent-id" in html.lower():
+        html = _resolve_note_reagents(db, _active_username(request), exp_id, node_id, html)
     annotation = body.get("annotation_url")
     return _store_note(db, request, exp_id, node_id, html, body.get("revision"),
                        annotation_url=annotation if isinstance(annotation, str) else None)
+
+
+def _resolve_note_reagents(db: Session, username: str, exp_id: str, node_id: str, html: str) -> str:
+    from bs4 import BeautifulSoup
+
+    def snapshot(tag):
+        return tuple(tag.get(f"data-reagent-{field}", "") for field in ("id", "name", "supplier"))
+
+    soup = BeautifulSoup(sanitize_note_html(html), "html.parser")
+    tags = soup.select("span[data-reagent-id]")
+    if not tags:
+        return str(soup)
+    saved = db.query(NodeNotesDB.notes_html).filter_by(exp_id=exp_id, node_id=node_id).scalar()
+    existing = {snapshot(tag) for tag in BeautifulSoup(saved or "", "html.parser").select("span[data-reagent-id]")}
+    new_ids = {tag["data-reagent-id"] for tag in tags if snapshot(tag) not in existing}
+    available = {record.id: record for record in db.query(ReagentDB).filter(
+        ReagentDB.user_id == username, ReagentDB.id.in_(new_ids)
+    )} if new_ids else {}
+    if set(available) != new_ids:
+        raise HTTPException(403, "Нет доступа к выбранному реактиву.")
+    for tag in tags:
+        item_id, name, supplier = snapshot(tag)
+        if (item_id, name, supplier) not in existing:
+            reagent = available[item_id]
+            name, supplier = reagent.name or "", reagent.supplier or ""
+        tag.clear()
+        tag["data-reagent-name"] = name
+        tag["data-reagent-supplier"] = supplier
+        tag["contenteditable"] = "false"
+        link = soup.new_tag("a", href=_inventory_target("reagent", item_id))
+        link.string = name or "Без названия"
+        tag.extend(["Реактив: ", link, f" · поставщик: {supplier or 'не указан'}"])
+    return str(soup)
 
 
 # ── Export helpers (DOCX / PDF / PPTX) ──
@@ -7227,6 +7267,16 @@ def _parse_html_export_blocks(html: str, allowed_media: set[str] | None = None) 
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html or "", "html.parser")
+    reagent_links = []
+    for tag in soup.select("span[data-reagent-id]"):
+        item_id = tag["data-reagent-id"]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", item_id):
+            continue
+        token = soup.new_tag("bb-export-reagent")
+        token["data-index"] = str(len(reagent_links))
+        reagent_links.append({"type": "reagent", "text": tag.get_text(),
+                              "url": _inventory_target("reagent", item_id)})
+        tag.replace_with(token)
     tables = []
     for table in soup.find_all("table"):
         if table.find_parent("table"):
@@ -7279,6 +7329,12 @@ def _parse_html_export_blocks(html: str, allowed_media: set[str] | None = None) 
         def handle_starttag(self, tag, attrs):
             tag = tag.lower()
             attrs_d = {k.lower(): (v or "") for k, v in attrs}
+            if tag == "bb-export-reagent" and not self._skip:
+                index = attrs_d.get("data-index", "")
+                if index.isdecimal() and int(index) < len(reagent_links):
+                    self._flush_text()
+                    self.blocks.append(reagent_links[int(index)])
+                return
             if tag == "bb-export-table" and not self._skip:
                 index = attrs_d.get("data-index", "")
                 if index.isdecimal() and int(index) < len(tables):
@@ -7394,6 +7450,8 @@ def _build_docx_bytes(meta: dict) -> bytes:
     from docx.shared import Cm, Pt, RGBColor  # type: ignore
     from docx.enum.text import WD_ALIGN_PARAGRAPH  # type: ignore
     from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.opc.constants import RELATIONSHIP_TYPE
 
     doc = Document()
     title = doc.add_heading(meta["title"], level=0)
@@ -7421,6 +7479,14 @@ def _build_docx_bytes(meta: dict) -> bytes:
             doc.add_heading(block.get("text") or "", level=min(level, 3))
         elif kind == "li":
             doc.add_paragraph(block.get("text") or "", style="List Bullet")
+        elif kind == "reagent":
+            paragraph = doc.add_paragraph()
+            link = OxmlElement("w:hyperlink")
+            link.set(qn("r:id"), paragraph.part.relate_to(block["url"], RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
+            run = paragraph.add_run(block["text"])
+            run.font.underline = True
+            link.append(run._r)
+            paragraph._p.append(link)
         elif kind == "code":
             p = doc.add_paragraph()
             run = p.add_run(block.get("text") or "")
@@ -7663,12 +7729,14 @@ def _export_filename(prefix: str, node_id: str, ext: str) -> str:
 
 
 EXPERIMENT_REPORT_TEMPLATES = {
-    "lab": "Лабораторный отчёт с оглавлением",
+    "lab": "Отчёт по эксперименту",
     "journal": "Журнал этапов",
 }
 
 
 def _experiment_report_meta(db: Session, experiment: ExperimentDB, template: str) -> dict:
+    from bs4 import BeautifulSoup
+
     notes = {}
     for note in db.query(NodeNotesDB).filter_by(exp_id=experiment.id).order_by(NodeNotesDB.revision.desc(), NodeNotesDB.id):
         notes.setdefault(note.node_id, note.notes_html)
@@ -7680,6 +7748,11 @@ def _experiment_report_meta(db: Session, experiment: ExperimentDB, template: str
             number = f"{level_index}.{stage_index}" if len(level) > 1 else str(level_index)
             contents.append(f"<li>{number}. {_html.escape(title)}</li>")
             notes_html = sanitize_note_html(notes.get(stage["id"]) or "")
+            if template == "lab" and "code-cell" in notes_html:
+                note = BeautifulSoup(notes_html, "html.parser")
+                for cell in note.select("div.code-cell"):
+                    cell.decompose()
+                notes_html = str(note)
             if not notes_html.strip():
                 stage_content = (stage.get("content") or "").strip() or "Запись этапа пока отсутствует."
                 notes_html = f"<p>{_html.escape(stage_content)}</p>"
@@ -8847,7 +8920,7 @@ def _kernel_artifacts_changed(dir_path: str, before: dict[str, float]) -> list[s
     return sorted(changed)
 
 
-def _kernel_sandbox_command(out_dir: str) -> list[str] | None:
+def _kernel_sandbox_command(out_dir: str, csv_source: str | None = None) -> list[str] | None:
     sandbox = shutil.which("bwrap") if sys.platform.startswith("linux") else None
     if not sandbox:
         return None
@@ -8875,13 +8948,15 @@ def _kernel_sandbox_command(out_dir: str) -> list[str] | None:
     for path in sorted(runtime_paths, key=lambda name: (name.count("/"), name)):
         if path and os.path.exists(path):
             cmd.extend(("--ro-bind", path, path))
+    if csv_source:
+        cmd.extend(("--ro-bind", os.path.abspath(csv_source), "/input.csv"))
     return [*cmd, "--ro-bind", _KERNEL_WORKER, "/runner.py",
             "--bind", os.path.abspath(out_dir), "/work", "--chdir", "/work",
             "--", python_bin, "/runner.py"]
 
 
-def _run_kernel_subprocess(code: str, out_dir: str, meta: dict) -> tuple[str, bool]:
-    cmd = _kernel_sandbox_command(out_dir)
+def _run_kernel_subprocess(code: str, out_dir: str, meta: dict, csv_source: str | None = None) -> tuple[str, bool]:
+    cmd = _kernel_sandbox_command(out_dir, csv_source)
     if cmd is None:
         return "Безопасная среда Python недоступна. Запуск отключён.", True
     payload = json.dumps(
@@ -8938,7 +9013,11 @@ async def execute_code(request: Request, db: Session = Depends(get_db)):
     if len(code) > 200_000:
         return JSONResponse({"output": "Code too large", "error": True, "images": []}, status_code=400)
 
-    # Only the experiment owner can run code against its workspace
+    csv_source = None
+    csv_name = None
+    file_id = body.get("file_id")
+    if file_id is not None and (not isinstance(file_id, str) or exp_id == "default"):
+        raise HTTPException(422, "Выберите CSV из файлов эксперимента.")
     if exp_id != "default":
         exp = (
             db.query(ExperimentDB)
@@ -8947,6 +9026,11 @@ async def execute_code(request: Request, db: Session = Depends(get_db)):
         )
         if not exp:
             return JSONResponse({"output": "Experiment not found", "error": True, "images": []}, status_code=404)
+        if file_id:
+            selected_file, csv_source = _get_owned_experiment_file(db, request, exp_id, file_id)
+            csv_name = selected_file.original_name
+            if not (csv_name or "").lower().endswith(".csv"):
+                return JSONResponse({"output": "Можно выбрать только CSV-файл этого эксперимента.", "error": True, "images": []}, status_code=400)
 
     compute_unit_id = (body.get("compute_unit") or "rtx4090").strip()
     compute_unit = COMPUTE_UNITS.get(compute_unit_id, COMPUTE_UNITS["rtx4090"])
@@ -8960,11 +9044,13 @@ async def execute_code(request: Request, db: Session = Depends(get_db)):
         "COMPUTE_VRAM": compute_unit["vram"],
         "COMPUTE_UNIT_ID": compute_unit["id"],
         "KERNEL_OUTPUT_DIR": out_dir,
+        "CSV_PATH": "/input.csv" if csv_source else None,
+        "CSV_FILENAME": csv_name,
     }
     images: list[dict[str, str]] = []
     async with lock:
         before_artifacts = _snapshot_kernel_artifacts(out_dir)
-        output, error = await asyncio.to_thread(_run_kernel_subprocess, code, out_dir, meta)
+        output, error = await asyncio.to_thread(_run_kernel_subprocess, code, out_dir, meta, csv_source)
         changed_artifacts = _kernel_artifacts_changed(out_dir, before_artifacts)
 
     for name in changed_artifacts:
