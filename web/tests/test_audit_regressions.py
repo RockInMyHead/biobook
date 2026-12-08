@@ -1,4 +1,5 @@
 import contextlib
+import base64
 import concurrent.futures
 import csv
 import datetime
@@ -784,6 +785,61 @@ class AuditRegressions(unittest.TestCase):
         row, = csv.DictReader(io.StringIO(file.decode("utf-8-sig")), delimiter=";")
         self.assertEqual(7, len(row))
         self.assertEqual(("member", "3600", "1,0000"), (row["Сотрудник"], row["Секунды"], row["Часы"]))
+
+    def test_jira_cloud_import_paginates_and_flattens_rich_text(self):
+        owner = self.request("owner")
+        project = owner.post(self.prefix + "/api/projects", json={"name": "Jira Cloud fixture"}).json()["id"]
+        api = self.prefix + f"/api/projects/{project}"
+        self.addCleanup(owner.delete, api)
+        settings = {"LABJOURNAL_JIRA_URL": "https://fixture.atlassian.net",
+                    "LABJOURNAL_JIRA_TOKEN": "fixture-token", "LABJOURNAL_JIRA_EMAIL": "test@example.com",
+                    "LABJOURNAL_JIRA_CLOUD_ID": "7495b5fe-6101-423b-84e8-0a0caed24612",
+                    "LABJOURNAL_JIRA_PROJECTS": f'{{"{project}":"LAB"}}'}
+        prefix = f'/ex/jira/{settings["LABJOURNAL_JIRA_CLOUD_ID"]}/rest/api/3'
+        description = {"type": "doc", "version": 1, "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Первая строка"}]},
+            {"type": "paragraph", "content": [{"type": "text", "text": "Вторая строка"}]},
+        ]}
+        calls = []
+
+        def jira_request(request):
+            self.assertEqual("GET", request.method)
+            self.assertEqual("api.atlassian.com", request.url.host)
+            self.assertEqual("Basic " + base64.b64encode(b"test@example.com:fixture-token").decode(),
+                             request.headers["authorization"])
+            path = request.url.path.removeprefix(prefix)
+            if path == "/search/jql":
+                self.assertIn('project = "LAB"', request.url.params["jql"])
+                token = request.url.params.get("nextPageToken")
+                calls.append(token)
+                self.assertIn(token, (None, "page-2"))
+                fields = {"summary": "Cloud fixture", "description": description,
+                          "status": {"statusCategory": {"key": "done"}}, "duedate": "2027-03-10"}
+                if token is None:
+                    return httpx.Response(200, json={"isLast": False, "nextPageToken": "page-2",
+                                                      "issues": [{"key": "LAB-1", "fields": fields}]})
+                return httpx.Response(200, json={"isLast": True, "issues": [{"key": "LAB-2", "fields": fields}]})
+            self.assertIn(path, ("/issue/LAB-1/worklog", "/issue/LAB-2/worklog"))
+            return httpx.Response(200, json={"total": 1, "worklogs": [{
+                "id": path.split("/")[-2], "started": "2027-03-12T10:00:00.000+0300", "timeSpentSeconds": 2700,
+                "author": {"displayName": "Cloud Fixture"}, "comment": description,
+            }]})
+
+        dates = {"start": "2027-03-01", "end": "2027-03-31"}
+        with mock.patch.dict(os.environ, settings):
+            for _ in range(2):
+                jira_client = httpx.Client(transport=httpx.MockTransport(jira_request))
+                with mock.patch.object(self.m.httpx, "Client", return_value=jira_client):
+                    response = owner.post(self.prefix + f"/projects/{project}/jira/import", data=dates,
+                                          follow_redirects=False)
+                self.assertEqual(303, response.status_code, response.text)
+        self.assertEqual([None, "page-2"] * 2, calls)
+        content = owner.get(api + "/exchange", params=dates).json()
+        self.assertCountEqual(["LAB-1", "LAB-2"], [row["jira_key"] for row in content["tasks"]])
+        self.assertEqual({"Первая строка\nВторая строка"}, {row["description"] for row in content["tasks"]})
+        self.assertEqual(2, len(content["worklogs"]))
+        self.assertEqual({2700}, {row["seconds"] for row in content["worklogs"]})
+        self.assertEqual({"Первая строка\nВторая строка"}, {row["description"] for row in content["worklogs"]})
 
     def test_logout_and_ban_revoke_sessions(self):
         owner = self.request("owner")
