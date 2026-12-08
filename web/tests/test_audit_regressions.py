@@ -1,4 +1,6 @@
 import contextlib
+import concurrent.futures
+import datetime
 import subprocess
 from unittest import mock
 import importlib
@@ -14,6 +16,7 @@ from urllib.parse import urlsplit
 
 from docx import Document
 from fastapi.testclient import TestClient
+import httpx
 from PIL import Image
 from pptx import Presentation
 
@@ -654,6 +657,120 @@ class AuditRegressions(unittest.TestCase):
             ids.append(booking.json()["id"])
         self.assertEqual(200, owner.post(base + "/booking/approve", json={"id": ids[0]}).status_code)
         self.assertEqual(409, owner.post(base + "/booking/approve", json={"id": ids[1]}).status_code)
+
+    def test_equipment_sessions_exclude_other_operators_and_open_repair_task(self):
+        owner, member, observer = (self.request(name) for name in ("owner", "member", "observer"))
+        with self.m.SessionLocal() as db:
+            friendship = db.query(self.m.FriendDB).filter_by(user_id="owner", friend_id="member").first()
+            if friendship is None:
+                friendship = self.m.FriendDB(user_id="owner", friend_id="member")
+                db.add(friendship)
+            previous_status = friendship.status
+            friendship.status = "accepted"
+            db.commit()
+            friendship_id = friendship.id
+
+        def reset_friendship():
+            with self.m.SessionLocal() as db:
+                friendship = db.get(self.m.FriendDB, friendship_id)
+                if previous_status is None:
+                    db.delete(friendship)
+                else:
+                    friendship.status = previous_status
+                db.commit()
+
+        self.addCleanup(reset_friendship)
+        item = owner.post(self.prefix + "/api/equipment/add", json={"name": "Run fixture"}).json()["id"]
+        card = self.prefix + f"/inventory/equipment/{item}"
+        self.assertIn("Начать работу", member.get(card).text)
+        self.assertNotIn("Начать работу", observer.get(card).text)
+        now = datetime.datetime.fromisoformat("2027-04-01T14:00:00+03:00")
+        with mock.patch.object(self.m, "_operation_timestamp", return_value=now):
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+                requests = [workers.submit(client.post, card + "/runs/start", data={"analysis": "Analysis A"},
+                                           follow_redirects=False) for client in (owner, member)]
+                self.assertEqual([303, 409], sorted(result.result().status_code for result in requests))
+        with self.m.SessionLocal() as db:
+            run = db.query(self.m.EquipmentRunDB).filter_by(equipment_id=item).one()
+            run_id, operator = run.id, run.operator
+        winner, other = (owner, member) if operator == "owner" else (member, owner)
+        finish = card + f"/runs/{run_id}/finish"
+        self.assertEqual(404, other.post(finish).status_code)
+        with mock.patch.object(self.m, "_operation_timestamp", return_value=now + datetime.timedelta(minutes=30)):
+            self.assertEqual(303, winner.post(finish, data={"analysis": "Analysis A", "result": "=2+2"},
+                                               follow_redirects=False).status_code)
+        export = self.prefix + f"/api/equipment/{item}/runs.csv?start=2027-04-01&end=2027-04-01"
+        self.assertIn("1800,0.5000,Analysis A,'=2+2", owner.get(export).text)
+        self.assertNotIn("Analysis A", owner.get(export + "&operator=observer").text)
+        self.assertEqual(404, observer.get(export).status_code)
+        self.assertEqual(303, member.post(card + "/repairs", data={"description": "Неисправен датчик"},
+                                          follow_redirects=False).status_code)
+        self.assertEqual(409, owner.post(card + "/runs/start").status_code)
+        self.assertIn("Неисправен датчик", owner.get(self.prefix + "/equipment?user=owner").text)
+        self.assertIn("Задач на ремонт: 1", owner.get(card).text)
+        self.assertNotIn("Задач на ремонт: 1", member.get(card).text)
+        with self.m.SessionLocal() as db:
+            repair_id = db.query(self.m.EquipmentRepairDB).filter_by(equipment_id=item, assignee="owner").one().id
+        resolve = card + f"/repairs/{repair_id}/resolve"
+        self.assertEqual(404, member.post(resolve).status_code)
+        self.assertEqual(303, owner.post(resolve, follow_redirects=False).status_code)
+        self.assertIn("Начать работу", member.get(card).text)
+
+    def test_project_operations_and_jira_import_keep_local_hours(self):
+        owner, member, observer = (self.request(name) for name in ("owner", "member", "observer"))
+        project = owner.post(self.prefix + "/api/projects", json={"name": "Operations fixture"}).json()["id"]
+        api = self.prefix + f"/api/projects/{project}"
+        view = self.prefix + f"/projects/{project}"
+        self.addCleanup(owner.delete, api)
+        self.assertEqual(200, owner.post(api + "/members", json={"username": "member"}).status_code)
+        task = owner.post(api + "/tasks", json={"title": "Calibration fixture", "start_date": "2027-03-09",
+                                                "end_date": "2027-03-10"}).json()["id"]
+        query = "?month=2027-03&start=2027-03-01&end=2027-03-31"
+        self.assertIn("Calibration fixture", member.get(view + "/operations" + query).text)
+        self.assertEqual(404, observer.get(view + "/operations" + query).status_code)
+        work = {"task_id": task, "date": "2027-03-10", "minutes": 60}
+        self.assertEqual(404, observer.post(api + "/worklogs", json=work).status_code)
+        self.assertEqual(201, member.post(api + "/worklogs", json=work).status_code)
+        self.assertEqual(303, owner.post(view + "/worklogs", data={**work, "minutes": 30},
+                                         follow_redirects=False).status_code)
+
+        def jira_request(request):
+            self.assertEqual("Bearer fixture-pat", request.headers["authorization"])
+            self.assertEqual("GET", request.method)
+            if request.url.path == "/jira/rest/api/2/search":
+                self.assertIn('project = "FIX"', request.url.params["jql"])
+                return httpx.Response(200, json={"total": 1, "issues": [{"key": "FIX-1", "fields": {
+                    "summary": "Imported fixture", "status": {"statusCategory": {"key": "done"}},
+                    "assignee": {"name": "member"}, "duedate": "2027-03-12",
+                }}]})
+            self.assertEqual("/jira/rest/api/2/issue/FIX-1/worklog", request.url.path)
+            return httpx.Response(200, json={"total": 1, "worklogs": [{
+                "id": "1", "started": "2027-03-12T10:00:00+0300", "timeSpentSeconds": 900,
+                "author": {"displayName": "Jira Fixture"}, "comment": "Tempo fixture",
+            }]})
+
+        with mock.patch.dict(os.environ, {"LABJOURNAL_JIRA_URL": "https://jira.example.com/jira",
+                                         "LABJOURNAL_JIRA_TOKEN": "fixture-pat",
+                                         "LABJOURNAL_JIRA_PROJECTS": f'{{"{project}":"FIX"}}'}):
+            dates = {"start": "2027-03-01", "end": "2027-03-31"}
+            jira_import = view + "/jira/import"
+            self.assertEqual(404, member.post(jira_import, data=dates).status_code)
+            for _ in range(2):
+                jira_client = httpx.Client(transport=httpx.MockTransport(jira_request))
+                with mock.patch.object(self.m.httpx, "Client", return_value=jira_client):
+                    response = owner.post(jira_import, data=dates, follow_redirects=False)
+                self.assertEqual(303, response.status_code, response.text)
+            rendered = owner.get(view + "/operations" + query)
+            self.assertIn("Tempo fixture", rendered.text)
+            self.assertIn("https://jira.example.com/jira/browse/FIX-1", rendered.text)
+        exchange = api + "/exchange" + query
+        self.assertEqual(404, member.get(exchange).status_code)
+        content = owner.get(exchange).json()
+        self.assertCountEqual([None, "FIX-1"], [row["jira_key"] for row in content["tasks"]])
+        self.assertEqual([900, 1800, 3600], sorted(row["seconds"] for row in content["worklogs"]))
+        filtered = member.get(api + "/worklogs.csv" + query + "&author=member").text
+        self.assertIn("3600,1.0000", filtered)
+        self.assertNotIn("Tempo fixture", filtered)
 
     def test_logout_and_ban_revoke_sessions(self):
         owner = self.request("owner")

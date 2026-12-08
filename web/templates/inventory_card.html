@@ -35,6 +35,7 @@
         </form>
         {% endif %}
     </div>
+    {% if kind == "equipment" %}{% include "_equipment_operations.html" %}{% endif %}
     {% include "_inventory_print_controls.html" %}
 </div>
 {% endblock %}

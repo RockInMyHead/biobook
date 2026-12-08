@@ -54,6 +54,7 @@
             </a>
             <a href="{{ base_path }}/equipment?user={{ user }}" class="transition-colors {% if active_page == 'equipment' %}font-medium{% endif %}" style="color: {% if active_page == 'equipment' %}var(--text-accent){% else %}var(--text-nav-inactive){% endif %};" onmouseover="this.style.color='var(--text-main)'" onmouseout="this.style.color='{% if active_page == 'equipment' %}var(--text-accent){% else %}var(--text-nav-inactive){% endif %}'">
                 <i data-lucide="flask-conical" class="w-3.5 h-3.5 inline mr-1"></i>Оборудование
+                {% if equipment_repair_count %}<span style="color:var(--text-accent)" aria-label="Задач на ремонт: {{ equipment_repair_count }}">({{ equipment_repair_count }})</span>{% endif %}
             </a>
         </div>
 
@@ -123,7 +124,10 @@
             Друзья
             <span class="nav-chat-badge nav-chat-badge-inline" hidden aria-label="Непрочитанные сообщения">0</span>
         </a>
-        <a href="{{ base_path }}/equipment?user={{ user }}" class="{% if active_page == 'equipment' %}is-active{% endif %}">Оборудование</a>
+        <a href="{{ base_path }}/equipment?user={{ user }}" class="{% if active_page == 'equipment' %}is-active{% endif %}">
+            Оборудование
+            {% if equipment_repair_count %}<span style="color:var(--text-accent)" aria-label="Задач на ремонт: {{ equipment_repair_count }}">({{ equipment_repair_count }})</span>{% endif %}
+        </a>
     </div>
 
     <style>
