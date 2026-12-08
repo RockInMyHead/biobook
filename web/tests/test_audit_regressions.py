@@ -1,5 +1,6 @@
 import contextlib
 import concurrent.futures
+import csv
 import datetime
 import subprocess
 from unittest import mock
@@ -701,6 +702,13 @@ class AuditRegressions(unittest.TestCase):
                                                follow_redirects=False).status_code)
         export = self.prefix + f"/api/equipment/{item}/runs.csv?start=2027-04-01&end=2027-04-01"
         self.assertIn("1800,0.5000,Analysis A,'=2+2", owner.get(export).text)
+        self.assertIn('name="format" value="excel"', owner.get(card).text)
+        file = owner.get(export + "&format=excel").content
+        self.assertTrue(file.startswith(b"\xef\xbb\xbf"))
+        row, = csv.DictReader(io.StringIO(file.decode("utf-8-sig")), delimiter=";")
+        self.assertEqual(8, len(row))
+        self.assertEqual(("1800", "0,5000", "Analysis A", "'=2+2"),
+                         (row["Секунды"], row["Часы"], row["Анализ"], row["Результат"]))
         self.assertNotIn("Analysis A", owner.get(export + "&operator=observer").text)
         self.assertEqual(404, observer.get(export).status_code)
         self.assertEqual(303, member.post(card + "/repairs", data={"description": "Неисправен датчик"},
@@ -771,6 +779,11 @@ class AuditRegressions(unittest.TestCase):
         filtered = member.get(api + "/worklogs.csv" + query + "&author=member").text
         self.assertIn("3600,1.0000", filtered)
         self.assertNotIn("Tempo fixture", filtered)
+        self.assertIn('name="format" value="excel"', member.get(view + "/operations" + query).text)
+        file = member.get(api + "/worklogs.csv" + query + "&author=member&format=excel").content
+        row, = csv.DictReader(io.StringIO(file.decode("utf-8-sig")), delimiter=";")
+        self.assertEqual(7, len(row))
+        self.assertEqual(("member", "3600", "1,0000"), (row["Сотрудник"], row["Секунды"], row["Часы"]))
 
     def test_logout_and_ban_revoke_sessions(self):
         owner = self.request("owner")

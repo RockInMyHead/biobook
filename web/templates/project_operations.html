@@ -76,7 +76,8 @@
                 {% for name in authors %}<option{% if name == author %} selected{% endif %}>{{ name }}</option>{% endfor %}
             </select></label>
             <button class="ops-action rounded-full px-4 border" style="border-color:var(--glass-border)">Показать</button>
-            <button formaction="{{ base_path }}/api/projects/{{ project.id }}/worklogs.csv" class="ops-action rounded-full px-4 border" style="border-color:var(--glass-border)">Скачать CSV</button>
+            <button formaction="{{ base_path }}/api/projects/{{ project.id }}/worklogs.csv" name="format" value="excel"
+                    class="ops-action rounded-full px-4 border" style="border-color:var(--glass-border)">Скачать CSV</button>
         </form>
         {% if entries %}
         <div class="flex flex-wrap gap-x-6 gap-y-1 mb-4" aria-label="Часы по сотрудникам">
