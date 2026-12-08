@@ -332,6 +332,9 @@
         <button class="tab-btn active" data-tab="tasks" onclick="switchTab('tasks')">
             <i data-lucide="list-checks" class="w-4 h-4 inline-block mr-1.5"></i>Задачи
         </button>
+        <a class="tab-btn inline-flex items-center gap-1.5" href="{{ base_path }}/projects/{{ current_project.id }}/operations">
+            <i data-lucide="calendar-days" class="w-4 h-4" aria-hidden="true"></i> Календарь и часы
+        </a>
         <button class="tab-btn" data-tab="gantt" onclick="switchTab('gantt')">
             <i data-lucide="bar-chart-3" class="w-4 h-4 inline-block mr-1.5"></i>Гант
         </button>

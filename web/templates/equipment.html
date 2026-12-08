@@ -247,6 +247,18 @@
     </button>
 </div>
 
+{% if repairs %}
+<section class="liquid-glass rounded-xl p-4 mb-5" aria-labelledby="equipment-notice">
+    <h2 id="equipment-notice" class="font-semibold">Задачи на ремонт</h2>
+    <ul class="mt-2 space-y-2">
+        {% for repair, name in repairs %}
+        <li><a class="underline" href="{{ base_path }}/inventory/equipment/{{ repair.equipment_id }}#repair">{{ name }}</a>
+            <span class="text-sm"> — {{ repair.description|truncate(100) }}</span></li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+
 <!-- Friend filter -->
 <div class="flex flex-wrap items-center gap-2 mb-8">
     <span class="friend-chip active" data-filter="all" onclick="filterEquipment('all', this)">
@@ -302,7 +314,7 @@
                     {% endif %}
                 </div>
                 <div class="flex-grow min-w-0">
-                    <div class="font-heading font-bold text-lg truncate">{{ equip.name }}</div>
+                    <a href="{{ base_path }}/inventory/equipment/{{ equip.id }}" class="block font-heading font-bold text-lg truncate hover:underline">{{ equip.name }}</a>
                     <div class="text-xs flex items-center gap-2 mt-0.5" style="color: var(--text-muted);">
                         <i data-lucide="user" class="w-3 h-3"></i> {{ equip.owner_id }}
                         {% if equip.owner_id == user %}

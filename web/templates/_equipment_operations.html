@@ -1,0 +1,67 @@
+{% set run = operations.run %}
+{% set repair = operations.repair %}
+{% set service_path = base_path ~ '/inventory/equipment/' ~ item.id %}
+<section class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="equipment-session">
+    <h2 id="equipment-session" class="font-heading text-xl mb-2">Работа на приборе</h2>
+    {% if run %}
+        <p class="text-sm mb-3">Занят: {{ run.operator }} с {{ run.started_at[11:16] }} МСК, {{ run.started_at[:10] }}</p>
+        {% if run.operator == user %}
+        <form method="post" action="{{ service_path }}/runs/{{ run.id }}/finish" class="grid gap-3">
+            <label>Данные анализа <textarea name="analysis" maxlength="2000" rows="2" class="form-input w-full">{{ run.analysis }}</textarea></label>
+            <label>Результат анализа <textarea name="result" maxlength="4000" rows="3" class="form-input w-full"></textarea></label>
+            <button type="submit" class="rounded-full px-4 py-3 font-semibold justify-self-start"
+                    style="background:var(--primary);color:var(--primary-fg)">Завершить работу</button>
+        </form>
+        {% endif %}
+    {% elif item.status == 'available' %}
+        <form method="post" action="{{ service_path }}/runs/start" class="grid gap-3">
+            <label>Данные анализа <textarea name="analysis" maxlength="2000" rows="2" class="form-input w-full"
+                   placeholder="Образец, метод или номер анализа"></textarea></label>
+            <button type="submit" class="rounded-full px-4 py-3 font-semibold justify-self-start"
+                    style="background:var(--primary);color:var(--primary-fg)">Начать работу</button>
+        </form>
+    {% else %}
+        <p class="text-sm">Начать работу сейчас нельзя. Проверьте статус прибора.</p>
+    {% endif %}
+</section>
+
+<section id="repair" class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="equipment-repair">
+    <h2 id="equipment-repair" class="font-heading text-xl mb-2">Ремонт</h2>
+    {% if repair %}
+        <p class="mb-2">Задача открыта. Ответственный: {{ repair.assignee }}.</p>
+        <p class="text-sm break-words whitespace-pre-wrap mb-3">{{ repair.description }}</p>
+        {% if repair.assignee == user %}
+        <form method="post" action="{{ service_path }}/repairs/{{ repair.id }}/resolve">
+            <button type="submit" class="rounded-full px-4 py-3 border" style="border-color:var(--glass-border)">Отметить ремонт выполненным</button>
+        </form>
+        {% endif %}
+    {% else %}
+        <details>
+            <summary class="cursor-pointer py-2">Сообщить о поломке</summary>
+            <form method="post" action="{{ service_path }}/repairs" class="grid gap-2 mt-2">
+                <label>Что произошло? <textarea name="description" maxlength="2000" rows="3" required class="form-input w-full"></textarea></label>
+                <p class="text-sm">Владелец увидит задачу на ремонт в разделе «Оборудование».</p>
+                <button type="submit" class="rounded-full px-4 py-3 border justify-self-start" style="border-color:var(--glass-border)">Создать задачу на ремонт</button>
+            </form>
+        </details>
+    {% endif %}
+</section>
+
+<section class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="equipment-history">
+    <h2 id="equipment-history" class="font-heading text-xl mb-2">Журнал работы</h2>
+    <form method="get" action="{{ base_path }}/api/equipment/{{ item.id }}/runs.csv" class="flex flex-wrap items-end gap-2 mb-4">
+        <label class="text-sm">Начало периода <input type="date" name="start" required value="{{ operations.month_start }}" class="form-input block"></label>
+        <label class="text-sm">Конец периода <input type="date" name="end" required value="{{ operations.today }}" class="form-input block"></label>
+        {% if item.owner_id == user %}<label class="text-sm">Логин сотрудника <input name="operator" class="form-input block"></label>{% endif %}
+        <button type="submit" class="rounded-full px-4 py-3 border" style="border-color:var(--glass-border)">Скачать CSV</button>
+    </form>
+    {% for item_run in operations.completed %}
+        <div class="py-2 border-t" style="border-color:var(--glass-border)">
+            <p>{{ item_run.started_at[:10] }} · {{ item_run.operator }} · {{ (item_run.duration_seconds / 3600)|round(2) }} ч</p>
+            {% if item_run.analysis %}<p class="text-sm break-words whitespace-pre-wrap">{{ item_run.analysis }}</p>{% endif %}
+            {% if item_run.result %}<p class="text-sm break-words whitespace-pre-wrap">{{ item_run.result }}</p>{% endif %}
+        </div>
+    {% else %}
+        <p class="text-sm">Завершённых сеансов пока нет.</p>
+    {% endfor %}
+</section>

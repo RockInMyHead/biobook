@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }} — календарь и часы{% endblock %}
+{% block extra_head %}
+<style>
+    .ops-calendar { table-layout: fixed; border-collapse: collapse; }
+    .ops-calendar th, .ops-calendar td { border: 1px solid var(--glass-border); padding: .45rem; vertical-align: top; }
+    .ops-calendar td { height: 3.5rem; overflow-wrap: anywhere; }
+    .ops-calendar time { font-variant-numeric: tabular-nums; }
+    .ops-calendar .ops-task { color: var(--text-secondary); font-size: .78rem; margin-top: .3rem; }
+    .ops-calendar .ops-today { color: var(--text-accent); font-weight: 700; }
+    .ops-row { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; }
+    .ops-row label { min-width: 0; }
+    .ops-row .form-input { display: block; max-width: 100%; min-height: 44px; }
+    .ops-action { min-height: 44px; display: inline-flex; align-items: center; }
+</style>
+{% endblock %}
+{% block content %}
+{% set url = base_path ~ '/projects/' ~ project.id ~ '/operations' %}
+{% set back = base_path ~ '/projects?user=' ~ (user|urlencode) ~ '&project=' ~ project.id %}
+<div class="max-w-6xl mx-auto">
+    <a href="{{ back }}" class="inline-flex py-2 text-sm underline" style="color:var(--text-accent)">К доске проекта</a>
+    <h1 class="font-heading text-3xl break-words mt-2">{{ project.name }}</h1>
+    <p class="mb-5" style="color:var(--text-secondary)">Календарь и часы</p>
+
+    <section class="liquid-glass rounded-2xl p-4 sm:p-5 mb-5" aria-labelledby="ops-heading">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-3">
+            <h2 id="ops-heading" class="font-heading text-xl">Календарь работ</h2>
+            <nav class="flex flex-wrap items-center gap-3" aria-label="Месяц календаря">
+                <a class="ops-action px-2 underline" href="{{ url }}?month={{ prev }}&start={{ start }}&end={{ end }}&author={{ author|urlencode }}">Предыдущий</a>
+                <time datetime="{{ month }}">{{ month[5:] }}.{{ month[:4] }}</time>
+                <a class="ops-action px-2 underline" href="{{ url }}?month={{ next }}&start={{ start }}&end={{ end }}&author={{ author|urlencode }}">Следующий</a>
+            </nav>
+        </div>
+        <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Задачи по дням">
+            <table class="ops-calendar w-full" style="min-width: 38rem">
+                <thead><tr>{% for name in ('Пн','Вт','Ср','Чт','Пт','Сб','Вс') %}<th scope="col">{{ name }}</th>{% endfor %}</tr></thead>
+                <tbody>
+                {% for week in weeks %}<tr>{% for day, daily in week %}
+                    <td>
+                    {% if day %}
+                        {% set stamp = month ~ '-' ~ "%02d"|format(day) %}
+                        <time datetime="{{ stamp }}" class="{{ 'ops-today' if stamp == today else '' }}">{{ day }}</time>
+                        {% for task in daily %}
+                            <div class="ops-task">{{ task.title }}{% if task.assignee %} · {{ task.assignee }}{% endif %}</div>
+                        {% endfor %}
+                    {% endif %}
+                    </td>
+                {% endfor %}</tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="liquid-glass rounded-2xl p-4 sm:p-5 mb-5" aria-labelledby="ops-time">
+        <h2 id="ops-time" class="font-heading text-xl mb-3">Отработанные часы</h2>
+        {% if tasks %}
+        <details class="mb-4">
+            <summary class="cursor-pointer py-2" style="color:var(--text-accent)">Записать время</summary>
+            <form method="post" action="{{ base_path }}/projects/{{ project.id }}/worklogs" class="ops-row mt-2">
+                <label>Задача <select name="task_id" required class="form-input">
+                    {% for task in tasks %}<option value="{{ task.id }}">{{ task.title|truncate(50) }}</option>{% endfor %}
+                </select></label>
+                <label>Дата <input type="date" name="date" value="{{ today }}" required class="form-input"></label>
+                <label>Минуты <input type="number" name="minutes" min="1" max="1440" required class="form-input" style="width:7rem"></label>
+                <label>Описание <input name="description" maxlength="2000" class="form-input"></label>
+                <button class="ops-action rounded-full px-4 font-semibold" style="background:var(--primary);color:var(--primary-fg)">Сохранить часы</button>
+            </form>
+        </details>
+        {% endif %}
+        <form method="get" action="{{ url }}#ops-time" class="ops-row mb-4">
+            <input type="hidden" name="month" value="{{ month }}">
+            <label>Начало периода <input type="date" name="start" value="{{ start }}" required class="form-input"></label>
+            <label>Конец периода <input type="date" name="end" value="{{ end }}" required class="form-input"></label>
+            <label>Сотрудник <select name="author" class="form-input">
+                <option value="">Все сотрудники</option>
+                {% for name in authors %}<option{% if name == author %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select></label>
+            <button class="ops-action rounded-full px-4 border" style="border-color:var(--glass-border)">Показать</button>
+            <button formaction="{{ base_path }}/api/projects/{{ project.id }}/worklogs.csv" class="ops-action rounded-full px-4 border" style="border-color:var(--glass-border)">Скачать CSV</button>
+        </form>
+        {% if entries %}
+        <div class="flex flex-wrap gap-x-6 gap-y-1 mb-4" aria-label="Часы по сотрудникам">
+            {% for name, seconds in totals|dictsort %}<p>{{ name }} <strong>{{ "%.2f"|format(seconds / 3600) }} ч</strong></p>{% endfor %}
+        </div>
+        <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Записи времени"><table class="w-full text-left text-sm">
+            <thead><tr><th scope="col" class="p-2">Дата</th><th scope="col" class="p-2">Сотрудник</th>
+                <th scope="col" class="p-2">Задача</th><th scope="col" class="p-2">Часы</th><th scope="col" class="p-2">Источник</th></tr></thead>
+            <tbody>{% for log, title in entries %}
+                <tr class="border-t" style="border-color:var(--glass-border)">
+                    <td class="p-2 whitespace-nowrap">{{ log.worked_on }}</td><td class="p-2">{{ log.author }}</td>
+                    <td class="p-2">{{ title }}
+                    {% if jira_origin and jira_links.get(log.task_id) %}<a class="underline" href="{{ jira_origin }}/browse/{{ jira_links[log.task_id] }}">{{ jira_links[log.task_id] }}</a>{% endif %}
+                    {% if log.description %}<p style="color:var(--text-secondary)">{{ log.description }}</p>{% endif %}</td>
+                    <td class="p-2 tabular-nums">{{ "%.2f"|format(log.seconds / 3600) }}</td>
+                    <td class="p-2">{{ 'Jira' if log.source == 'jira' else 'Lab-Journal' }}</td>
+                </tr>
+            {% endfor %}</tbody>
+        </table></div>
+        {% else %}<p style="color:var(--text-secondary)">За выбранный период нет записей времени.</p>{% endif %}
+    </section>
+
+    {% if project.user_id == user %}
+    <section class="liquid-glass rounded-2xl p-4 sm:p-5 mb-5" aria-labelledby="ops-jira">
+        <h2 id="ops-jira" class="font-heading text-xl mb-2">Обмен с Jira</h2>
+        {% if can_sync %}
+        <p class="text-sm mb-3">Проект Jira {{ jira_project }}. Импорт обновляет связанные задачи и записи времени за выбранный период.</p>
+        <form method="post" action="{{ base_path }}/projects/{{ project.id }}/jira/import" class="ops-row mb-2">
+            <label>Начало периода <input type="date" name="start" value="{{ start }}" required class="form-input"></label>
+            <label>Конец периода <input type="date" name="end" value="{{ end }}" required class="form-input"></label>
+            <button class="ops-action rounded-full px-4 border" style="border-color:var(--glass-border)">Импортировать из Jira</button>
+        </form>
+        {% else %}<p class="text-sm mb-2">Подключение Jira для этого проекта ещё не настроено.</p>{% endif %}
+        <a class="ops-action underline" href="{{ base_path }}/api/projects/{{ project.id }}/exchange?start={{ start }}&end={{ end }}">Задачи и часы через API (JSON)</a>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

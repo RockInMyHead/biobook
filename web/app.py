@@ -1,4 +1,6 @@
 import os
+import csv
+import calendar
 import uuid
 import json
 import time
@@ -35,7 +37,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.concurrency import run_in_threadpool
 
-from sqlalchemy import create_engine, Column, String, Text, ForeignKey, JSON, DateTime, Integer, func, distinct
+from sqlalchemy import create_engine, Column, String, Text, ForeignKey, JSON, DateTime, Integer, UniqueConstraint, func, distinct
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from password_mail import password_mail_enabled, send_password_mail
@@ -52,6 +54,7 @@ def is_russian_email(email: str) -> bool:
 
 
 from services.experiment_graph import ExperimentGraphScopePolicy
+from services.jira_dc import JiraClient, JiraError, JiraIntegration
 from services.print_bridge_relay import BridgeError, PrintBridgeRelay
 from services.telegram_inbound import TelegramInboundPolicy
 from services.yookassa_webhook import YooKassaWebhookService
@@ -839,6 +842,51 @@ class EquipmentBookingDB(Base):
     end_date = Column(String, default="")
     status = Column(String, default="pending")  # pending | approved | declined | completed
     created_at = Column(String, default=lambda: datetime.datetime.now().isoformat())
+
+class EquipmentRunDB(Base):
+    __tablename__ = "equipment_runs"
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    equipment_id = Column(String, ForeignKey("equipment.id"), nullable=False, index=True)
+    operator = Column(String, ForeignKey("users.username"), nullable=False)
+    started_at = Column(String, nullable=False)
+    finished_at = Column(String, nullable=True)
+    duration_seconds = Column(Integer, nullable=False, default=0)
+    analysis = Column(Text, nullable=False, default="")
+    result = Column(Text, nullable=False, default="")
+
+
+class EquipmentRepairDB(Base):
+    __tablename__ = "equipment_repairs"
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    equipment_id = Column(String, ForeignKey("equipment.id"), nullable=False, index=True)
+    reported_by = Column(String, ForeignKey("users.username"), nullable=True)
+    assignee = Column(String, ForeignKey("users.username"), nullable=False, index=True)
+    description = Column(Text, nullable=False)
+    created_at = Column(String, nullable=False)
+    resolved_at = Column(String, nullable=True)
+
+
+class ProjectWorklogDB(Base):
+    __tablename__ = "project_worklogs"
+    __table_args__ = (UniqueConstraint("task_id", "source", "external_id"),)
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False, index=True)
+    task_id = Column(String, ForeignKey("project_tasks.id"), nullable=False, index=True)
+    author = Column(String, nullable=False)
+    worked_on = Column(String, nullable=False)
+    seconds = Column(Integer, nullable=False)
+    description = Column(Text, nullable=False, default="")
+    source = Column(String, nullable=False, default="local")
+    external_id = Column(String, nullable=True)
+
+
+class JiraTaskLinkDB(Base):
+    __tablename__ = "jira_task_links"
+    __table_args__ = (UniqueConstraint("project_id", "issue_key"),)
+    task_id = Column(String, ForeignKey("project_tasks.id"), primary_key=True)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False, index=True)
+    issue_key = Column(String, nullable=False)
+
 
 class SupportTicketDB(Base):
     __tablename__ = "support_tickets"
@@ -1790,6 +1838,10 @@ def _plan_context(request: Request):
         if end and end > datetime.datetime.now():
             label = f"{label} · до {end.strftime('%d.%m.%Y')}"
     auth_user = getattr(request.state, "auth_user", None) or ""
+    repair_count = 0
+    if auth_user:
+        with SessionLocal() as db:
+            repair_count = db.query(EquipmentRepairDB).filter_by(assignee=auth_user, resolved_at=None).count()
     return {
         "session_user": auth_user,
         "demo_guest": getattr(request.state, "demo_guest", False),
@@ -1798,6 +1850,7 @@ def _plan_context(request: Request):
         "plan_expires_at": expires,
         "graph_enabled": EXPERIMENT_GRAPH_ENABLED,
         "user_avatar_url": avatar_src(getattr(request.state, "user_avatar_url", "") or ""),
+        "equipment_repair_count": repair_count,
     }
 
 
@@ -6516,6 +6569,10 @@ async def equipment_page(request: Request, user: str, db: Session = Depends(get_
     bookings = db.query(EquipmentBookingDB).filter(
         EquipmentBookingDB.equipment_id.in_(equip_ids)
     ).order_by(EquipmentBookingDB.created_at.desc()).all() if equip_ids else []
+    repairs = db.query(EquipmentRepairDB, EquipmentDB.name).join(
+        EquipmentDB, EquipmentRepairDB.equipment_id == EquipmentDB.id
+    ).filter(EquipmentRepairDB.assignee == _active_username(request), EquipmentRepairDB.resolved_at.is_(None)
+    ).order_by(EquipmentRepairDB.created_at.desc()).limit(20).all()
     
     return templates.TemplateResponse(
         request, "equipment.html",
@@ -6523,6 +6580,7 @@ async def equipment_page(request: Request, user: str, db: Session = Depends(get_
             "user": user,
             "equipment_list": all_equipment,
             "bookings": bookings,
+            "repairs": repairs,
             "friends": list(friend_usernames - {user}),
             "active_page": "equipment",
         }
@@ -6544,13 +6602,16 @@ async def add_equipment(request: Request, db: Session = Depends(get_db)):
 @app.post("/api/equipment/delete")
 async def delete_equipment(request: Request, db: Session = Depends(get_db)):
     body = await request.json()
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     equip = db.query(EquipmentDB).filter(
         EquipmentDB.id == body.get("id"),
         EquipmentDB.owner_id == _active_username(request),
     ).first()
     if not equip:
         return JSONResponse({"error": "Оборудование не найдено"}, status_code=404)
-    db.query(EquipmentBookingDB).filter_by(equipment_id=equip.id).delete()
+    if _active_equipment_run(db, equip.id):
+        raise HTTPException(409, "Сначала завершите текущий сеанс прибора.")
+    _delete_equipment_history(db, equip.id)
     db.delete(equip)
     db.commit()
     return JSONResponse({"ok": True})
@@ -6580,6 +6641,132 @@ def _equipment_for_user(db: Session, request: Request, equipment_id: str) -> Equ
     if not equipment or (equipment.owner_id != user and not _can_chat(db, user, equipment.owner_id)):
         raise HTTPException(404, "Оборудование не найдено.")
     return equipment
+
+
+def _active_equipment_run(db: Session, equipment_id: str):
+    return db.query(EquipmentRunDB).filter_by(equipment_id=equipment_id, finished_at=None).first()
+
+
+def _equipment_card_redirect(equipment_id: str):
+    return RedirectResponse(f"{BASE_PATH}/inventory/equipment/{quote(equipment_id, safe='')}", status_code=303)
+
+
+def _operation_timestamp():
+    return datetime.datetime.now(ZoneInfo("Europe/Moscow")).replace(microsecond=0)
+
+
+def _record_csv(filename: str, headings, rows):
+    def safe(value):
+        if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
+        return value
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(headings)
+    writer.writerows([safe(value) for value in row] for row in rows)
+    return Response(buffer.getvalue().encode("utf-8-sig"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                             "Cache-Control": "private, no-store"})
+
+
+@app.post("/inventory/equipment/{equipment_id}/runs/start")
+def start_equipment_run(equipment_id: str, request: Request,
+                        analysis: str = Form("", max_length=2000), db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    equipment = _equipment_for_user(db, request, equipment_id)
+    if equipment.status != "available" or _active_equipment_run(db, equipment_id):
+        raise HTTPException(409, "Прибор занят или находится на ремонте.")
+    operator = _active_username(request)
+    now = _operation_timestamp()
+    reserved = db.query(EquipmentBookingDB).filter(
+        EquipmentBookingDB.equipment_id == equipment_id,
+        EquipmentBookingDB.status == "approved", EquipmentBookingDB.user_id != operator,
+        EquipmentBookingDB.start_date <= now.date().isoformat(),
+        EquipmentBookingDB.end_date >= now.date().isoformat(),
+    ).first()
+    if reserved:
+        raise HTTPException(409, "На сегодня прибор забронирован другим сотрудником.")
+    db.add(EquipmentRunDB(equipment_id=equipment_id, operator=operator,
+                          started_at=now.isoformat(), analysis=analysis.strip()))
+    equipment.status = "in_use"
+    db.commit()
+    return _equipment_card_redirect(equipment_id)
+
+
+@app.post("/inventory/equipment/{equipment_id}/runs/{run_id}/finish")
+def finish_equipment_run(equipment_id: str, run_id: str, request: Request,
+                         analysis: str = Form("", max_length=2000), result: str = Form("", max_length=4000),
+                         db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    equipment = _equipment_for_user(db, request, equipment_id)
+    run = db.query(EquipmentRunDB).filter_by(id=run_id, equipment_id=equipment_id,
+                                            operator=_active_username(request)).first()
+    if not run:
+        raise HTTPException(404, "Сеанс не найден.")
+    if run.finished_at:
+        return _equipment_card_redirect(equipment_id)
+    now = _operation_timestamp()
+    run.finished_at = now.isoformat()
+    run.duration_seconds = max(0, int((now - datetime.datetime.fromisoformat(run.started_at)).total_seconds()))
+    run.analysis, run.result = analysis.strip(), result.strip()
+    if equipment.status == "in_use":
+        equipment.status = "available"
+    db.commit()
+    return _equipment_card_redirect(equipment_id)
+
+
+@app.post("/inventory/equipment/{equipment_id}/repairs")
+def report_equipment_repair(equipment_id: str, request: Request, description: str = Form(..., max_length=2000),
+                            db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    equipment = _equipment_for_user(db, request, equipment_id)
+    if not description.strip():
+        raise HTTPException(422, "Опишите неисправность.")
+    if db.query(EquipmentRepairDB).filter_by(equipment_id=equipment_id, resolved_at=None).first():
+        raise HTTPException(409, "По этому прибору уже открыта задача на ремонт.")
+    db.add(EquipmentRepairDB(equipment_id=equipment_id, assignee=equipment.owner_id,
+                             reported_by=_active_username(request), description=description.strip(),
+                             created_at=_operation_timestamp().isoformat()))
+    equipment.status = "maintenance"
+    db.commit()
+    return _equipment_card_redirect(equipment_id)
+
+
+@app.post("/inventory/equipment/{equipment_id}/repairs/{repair_id}/resolve")
+def resolve_equipment_repair(equipment_id: str, repair_id: str, request: Request, db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    equipment = _equipment_for_user(db, request, equipment_id)
+    repair = db.query(EquipmentRepairDB).filter_by(
+        id=repair_id, equipment_id=equipment_id, assignee=_active_username(request),
+    ).first()
+    if not repair:
+        raise HTTPException(404, "Задача на ремонт не найдена.")
+    if not repair.resolved_at:
+        repair.resolved_at = _operation_timestamp().isoformat()
+        equipment.status = "in_use" if _active_equipment_run(db, equipment_id) else "available"
+        db.commit()
+    return _equipment_card_redirect(equipment_id)
+
+
+@app.get("/api/equipment/{equipment_id}/runs.csv")
+def export_equipment_runs(equipment_id: str, request: Request, start: str, end: str, operator: str = "",
+                          db: Session = Depends(get_db)):
+    equipment = _equipment_for_user(db, request, equipment_id)
+    start, end = _date_range(start, end, required=True)
+    query = db.query(EquipmentRunDB).filter(EquipmentRunDB.equipment_id == equipment_id,
+        EquipmentRunDB.finished_at.is_not(None),
+        func.substr(EquipmentRunDB.started_at, 1, 10).between(start, end))
+    user = _active_username(request)
+    if equipment.owner_id != user:
+        query = query.filter_by(operator=user)
+    elif operator.strip():
+        query = query.filter_by(operator=operator.strip())
+    return _record_csv("equipment-runs.csv",
+        ("Прибор", "Сотрудник", "Начало", "Окончание", "Секунды", "Часы", "Анализ", "Результат"),
+        ((equipment.name, run.operator, run.started_at, run.finished_at, run.duration_seconds,
+          f"{run.duration_seconds / 3600:.4f}", run.analysis, run.result)
+         for run in query.order_by(EquipmentRunDB.started_at)))
 
 
 INVENTORY_KINDS = {
@@ -6632,6 +6819,7 @@ def equipment_qr_visibility(
 async def inventory_card(request: Request, kind: str, item_id: str, db: Session = Depends(get_db)):
     user = get_session_username(request)
     qr_visibility_token = ""
+    operations = {}
     if kind == "equipment":
         item = db.get(EquipmentDB, item_id)
         can_view = item and user and (item.owner_id == user or _can_chat(db, user, item.owner_id))
@@ -6645,6 +6833,16 @@ async def inventory_card(request: Request, kind: str, item_id: str, db: Session 
             qr_visibility_token = _equipment_qr_visibility_token(request, item_id)
         status = {"available": "Доступно", "in_use": "Используется", "maintenance": "На обслуживании"}
         fields = [("Описание", item.description), ("Владелец", item.owner_id), ("Статус", status.get(item.status))]
+        run = _active_equipment_run(db, item_id)
+        repair = db.query(EquipmentRepairDB).filter_by(equipment_id=item_id, resolved_at=None).first()
+        completed = db.query(EquipmentRunDB).filter_by(equipment_id=item_id).filter(
+            EquipmentRunDB.finished_at.is_not(None))
+        if item.owner_id != user:
+            completed = completed.filter_by(operator=user)
+        today = _operation_timestamp().date()
+        operations = {"run": run, "repair": repair, "today": today.isoformat(),
+                      "month_start": today.replace(day=1).isoformat(),
+                      "completed": completed.order_by(EquipmentRunDB.started_at.desc()).limit(10).all()}
         back_path = "/equipment"
     else:
         model = INVENTORY_STOCK_MODELS.get(kind)
@@ -6666,6 +6864,7 @@ async def inventory_card(request: Request, kind: str, item_id: str, db: Session 
     return templates.TemplateResponse(request, "inventory_card.html", {
         "user": user, "item": item, "kind": kind, "kind_name": INVENTORY_KINDS[kind],
         "fields": fields, "back_path": back_path, "qr_target": _inventory_target(kind, item.id),
+        "operations": operations,
         "qr_visibility_token": qr_visibility_token,
         "bridge_release": PRINT_BRIDGE_RELEASE_URL,
         "active_page": "equipment" if kind == "equipment" else "reagents",
@@ -9880,6 +10079,7 @@ async def update_project(item_id: str, request: Request, db: Session = Depends(g
 
 @app.delete("/api/projects/{item_id}")
 async def delete_project(item_id: str, request: Request, db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     project = _require_project(db, request, item_id, owner_only=True)
     _delete_project_rows(db, project)
     db.commit()
@@ -9943,12 +10143,243 @@ async def update_task(project_id: str, task_id: str, request: Request, db: Sessi
 
 @app.delete("/api/projects/{project_id}/tasks/{task_id}")
 async def delete_task(project_id: str, task_id: str, request: Request, db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     _require_project(db, request, project_id)
     t = db.query(ProjectTaskDB).filter(ProjectTaskDB.id == task_id, ProjectTaskDB.project_id == project_id).first()
     if t:
+        db.query(ProjectWorklogDB).filter_by(task_id=task_id, project_id=project_id).delete()
+        db.query(JiraTaskLinkDB).filter_by(task_id=task_id, project_id=project_id).delete()
         db.delete(t)
         db.commit()
     return JSONResponse({"ok": True})
+
+def _project_operation_filters(start, end):
+    today = _operation_timestamp().date()
+    return _date_range(start or today.replace(day=1).isoformat(), end or today.isoformat(), required=True)
+
+
+def _project_worklog_rows(db, project_id, start, end, author=""):
+    query = db.query(ProjectWorklogDB, ProjectTaskDB.title).join(
+        ProjectTaskDB, ProjectTaskDB.id == ProjectWorklogDB.task_id
+    ).filter(ProjectWorklogDB.project_id == project_id, ProjectWorklogDB.worked_on.between(start, end))
+    if author:
+        query = query.filter(ProjectWorklogDB.author == author)
+    return query.order_by(ProjectWorklogDB.worked_on.desc(), ProjectWorklogDB.id.desc()).all()
+
+
+def _operation_redirect(project_id, start, end):
+    return RedirectResponse(f"{BASE_PATH}/projects/{quote(project_id, safe='')}/operations?" +
+                            urlencode({"start": start, "end": end}), status_code=303)
+
+
+@app.get("/projects/{project_id}/operations", response_class=HTMLResponse)
+def project_operations(project_id: str, request: Request, month: str = "", start: str = "", end: str = "",
+                       author: str = "", db: Session = Depends(get_db)):
+    project = _require_project(db, request, project_id)
+    username = _active_username(request)
+    today = _operation_timestamp().date()
+    try:
+        visible_month = datetime.date.fromisoformat((month or today.strftime("%Y-%m")) + "-01")
+        following_month = (visible_month.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+        previous_month = (visible_month - datetime.timedelta(days=1)).replace(day=1)
+    except (ValueError, OverflowError):
+        raise HTTPException(422, "Укажите месяц в формате ГГГГ-ММ.") from None
+    start, end = _project_operation_filters(start, end)
+    worklogs = _project_worklog_rows(db, project_id, start, end, author)
+    authors = sorted(name for (name,) in db.query(ProjectWorklogDB.author).filter_by(project_id=project_id).distinct())
+    totals = {}
+    for log, _title in worklogs:
+        totals[log.author] = totals.get(log.author, 0) + log.seconds
+    tasks = db.query(ProjectTaskDB).filter_by(project_id=project_id).order_by(ProjectTaskDB.title).all()
+    links = {link.task_id: link.issue_key for link in db.query(JiraTaskLinkDB).filter_by(project_id=project_id)}
+    weeks = []
+    for week in calendar.Calendar().monthdayscalendar(visible_month.year, visible_month.month):
+        days = []
+        for day in week:
+            stamp = visible_month.replace(day=day).isoformat() if day else ""
+            daily = [task for task in tasks if day and (task.start_date or task.end_date)
+                     and (task.start_date or task.end_date) <= stamp <= (task.end_date or task.start_date)]
+            days.append((day, daily))
+        weeks.append(days)
+    jira = JiraIntegration.configured(project_id)
+    return templates.TemplateResponse(request, "project_operations.html", {
+        "user": username, "project": project, "active_page": "projects", "tasks": tasks,
+        "weeks": weeks, "month": visible_month.strftime("%Y-%m"), "prev": previous_month.strftime("%Y-%m"),
+        "next": following_month.strftime("%Y-%m"), "today": today.isoformat(), "entries": worklogs,
+        "start": start, "end": end, "author": author, "authors": authors, "totals": totals,
+        "jira_project": jira.project if jira else "", "jira_origin": jira.origin if jira else "", "jira_links": links,
+        "can_sync": bool(jira and project.user_id == username),
+    }, headers={"Cache-Control": "private, no-store"})
+
+
+def _save_project_worklog(db, request, project_id, task_id, date, minutes, description):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    _require_project(db, request, project_id)
+    if not db.query(ProjectTaskDB.id).filter_by(id=task_id, project_id=project_id).first():
+        raise HTTPException(404, "Задача не найдена.")
+    date, _ = _date_range(date, date, required=True)
+    entry = ProjectWorklogDB(project_id=project_id, task_id=task_id, author=_active_username(request),
+                             worked_on=date, seconds=minutes * 60, description=description.strip())
+    db.add(entry)
+    db.flush()
+    entry_id = entry.id
+    db.commit()
+    return entry_id, date
+
+
+@app.post("/projects/{project_id}/worklogs")
+def add_project_worklog(project_id: str, request: Request, task_id: str = Form(...),
+                        date: str = Form(...), minutes: int = Form(..., ge=1, le=1440),
+                        description: str = Form("", max_length=2000), db: Session = Depends(get_db)):
+    _, date = _save_project_worklog(db, request, project_id, task_id, date, minutes, description)
+    return _operation_redirect(project_id, date[:7] + "-01", date)
+
+
+class ProjectWorklogInput(BaseModel):
+    task_id: str
+    date: str
+    minutes: int = Field(ge=1, le=1440)
+    description: str = Field(default="", max_length=2000)
+
+
+@app.post("/api/projects/{project_id}/worklogs", status_code=201)
+def create_project_worklog(project_id: str, request: Request, entry: ProjectWorklogInput,
+                           db: Session = Depends(get_db)):
+    entry_id, _ = _save_project_worklog(db, request, project_id, entry.task_id, entry.date,
+                                       entry.minutes, entry.description)
+    return {"id": entry_id}
+
+
+@app.get("/api/projects/{project_id}/worklogs.csv")
+def export_project_time(project_id: str, request: Request, start: str = "", end: str = "",
+                        author: str = "", db: Session = Depends(get_db)):
+    _require_project(db, request, project_id)
+    start, end = _project_operation_filters(start, end)
+    rows = _project_worklog_rows(db, project_id, start, end, author)
+    return _record_csv("project-worklogs.csv", ("Дата", "Сотрудник", "Задача", "Секунды", "Часы", "Описание", "Источник"),
+                       ((log.worked_on, log.author, title, log.seconds, f"{log.seconds / 3600:.4f}",
+                         log.description, log.source) for log, title in rows))
+
+
+@app.get("/api/projects/{project_id}/exchange")
+def export_project_exchange(project_id: str, request: Request, start: str = "", end: str = "",
+                            db: Session = Depends(get_db)):
+    project = _require_project(db, request, project_id, owner_only=True)
+    start, end = _project_operation_filters(start, end)
+    links = {link.task_id: link.issue_key for link in db.query(JiraTaskLinkDB).filter_by(project_id=project_id)}
+    tasks = db.query(ProjectTaskDB).filter_by(project_id=project_id).order_by(ProjectTaskDB.id)
+    rows = _project_worklog_rows(db, project_id, start, end)
+    return JSONResponse({
+        "schema": "lab-journal/project-exchange-v1", "project": {"id": project.id, "name": project.name},
+        "start": start, "end": end,
+        "tasks": [{"id": task.id, "jira_key": links.get(task.id), "title": task.title, "description": task.description,
+                   "status": task.status, "assignee": task.assignee, "priority": task.priority,
+                   "start_date": task.start_date, "due_date": task.end_date} for task in tasks],
+        "worklogs": [{"id": row.id, "task_id": row.task_id, "author": row.author, "date": row.worked_on,
+                      "seconds": row.seconds, "description": row.description, "source": row.source,
+                      "jira_worklog_id": row.external_id} for row, _ in rows],
+    }, headers={"Cache-Control": "private, no-store"})
+
+
+def _jira_object(value):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise JiraError("Jira вернула неожиданные данные.")
+    return value
+
+
+def _pull_jira_records(integration, start, end):
+    records = {}
+    with httpx.Client(timeout=8.0, trust_env=False) as transport:
+        jira = JiraClient(integration, transport)
+        deadline = time.monotonic() + 60
+        for item in jira.issues(start, end):
+            key = item.get("key") if isinstance(item, dict) else None
+            if not jira.scoped_key(key):
+                raise JiraError("Jira вернула задачу из другого проекта.")
+            if len(records) >= 250 or time.monotonic() > deadline:
+                raise JiraError("Слишком большая выгрузка. Сократите период.")
+            fields = _jira_object(item.get("fields"))
+            status = _jira_object(_jira_object(fields.get("status")).get("statusCategory"))
+            assignee = _jira_object(fields.get("assignee"))
+            logs = {}
+            for log in jira.worklogs(key):
+                if time.monotonic() > deadline:
+                    raise JiraError("Jira долго отвечает. Сократите период.")
+                log = _jira_object(log)
+                day = str(log.get("started", ""))[:10]
+                try:
+                    datetime.date.fromisoformat(day)
+                except ValueError:
+                    continue
+                if not (start <= day <= end):
+                    continue
+                seconds, entry_id = log.get("timeSpentSeconds"), log.get("id")
+                if type(seconds) is not int or seconds <= 0 or not entry_id:
+                    continue
+                author = _jira_object(log.get("author"))
+                logs[str(entry_id)] = (day, seconds, str(author.get("displayName") or author.get("name") or "Jira")[:200],
+                                       str(log.get("comment") or "")[:2000])
+            records[key] = (fields, str(status.get("key") or ""), str(assignee.get("name") or ""), logs)
+    return records
+
+
+@app.post("/projects/{project_id}/jira/import")
+def import_project_jira(project_id: str, request: Request, start: str = Form(...), end: str = Form(...),
+                        db: Session = Depends(get_db)):
+    _require_project(db, request, project_id, owner_only=True)
+    integration = JiraIntegration.configured(project_id)
+    if not integration:
+        raise HTTPException(409, "Администратор ещё не настроил Jira для этого проекта.")
+    start, end = _date_range(start, end, required=True)
+    last = datetime.date.fromisoformat(end)
+    if last == datetime.date.max or (last - datetime.date.fromisoformat(start)).days > 90:
+        raise HTTPException(422, "Выберите период не более 91 дня.")
+    try:
+        records = _pull_jira_records(integration, start, end)
+    except JiraError as error:
+        raise HTTPException(502, str(error)) from None
+    db.rollback()
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    project = _require_project(db, request, project_id, owner_only=True)
+    members = {name for (name,) in db.query(ProjectMemberDB.username).filter_by(project_id=project_id)}
+    members.add(project.user_id)
+    links = {link.issue_key: link for link in db.query(JiraTaskLinkDB).filter_by(project_id=project_id)}
+    categories = {"new": "Открыто", "indeterminate": "В работе", "done": "Завершено"}
+    for issue_key, (fields, category, jira_user, logs) in records.items():
+        link = links.get(issue_key)
+        task = db.get(ProjectTaskDB, link.task_id) if link else None
+        if task is None:
+            task = ProjectTaskDB(project_id=project_id, created_by=project.user_id)
+            db.add(task)
+        task.title = str(fields.get("summary") or issue_key)[:400]
+        task.description = str(fields.get("description") or "")[:10000]
+        task.status = categories.get(category, "Открыто")
+        task.assignee = jira_user if jira_user in members else ""
+        due = str(fields.get("duedate") or "")
+        # Preserve a locally scheduled end if Jira has no due date.
+        try:
+            due = datetime.date.fromisoformat(due).isoformat()
+        except ValueError:
+            due = ""
+        if due and (not task.start_date or due >= task.start_date):
+            task.end_date = due
+        db.flush()
+        if link is None:
+            db.add(JiraTaskLinkDB(task_id=task.id, project_id=project_id, issue_key=issue_key))
+        elif link.task_id != task.id:
+            link.task_id = task.id
+        query = db.query(ProjectWorklogDB).filter_by(project_id=project_id, task_id=task.id, source="jira")
+        if logs:
+            query.filter(ProjectWorklogDB.external_id.in_(logs)).delete(synchronize_session=False)
+        query.filter(ProjectWorklogDB.worked_on.between(start, end)).delete(synchronize_session=False)
+        for entry_id, (day, seconds, author, description) in logs.items():
+            db.add(ProjectWorklogDB(project_id=project_id, task_id=task.id, worked_on=day, seconds=seconds,
+                                  author=author, description=description, source="jira", external_id=entry_id))
+    db.commit()
+    return _operation_redirect(project_id, start, end)
+
 
 # ── API: Project Members ──
 
@@ -10540,7 +10971,7 @@ def _drain_file_cleanup(db: Session):
 
 
 def _delete_project_rows(db: Session, project: ProjectDB):
-    for model in (ProjectTaskDB, ProjectMemberDB, ProjectInviteDB):
+    for model in (ProjectWorklogDB, JiraTaskLinkDB, ProjectTaskDB, ProjectMemberDB, ProjectInviteDB):
         db.query(model).filter_by(project_id=project.id).delete()
     db.delete(project)
 
@@ -10560,6 +10991,11 @@ def _delete_experiment_rows(db: Session, exp: ExperimentDB):
     db.delete(exp)
 
 
+def _delete_equipment_history(db: Session, equipment_id: str):
+    for model in (EquipmentRunDB, EquipmentRepairDB, EquipmentBookingDB):
+        db.query(model).filter_by(equipment_id=equipment_id).delete()
+
+
 def _delete_user_rows(db: Session, user: UserDB):
     username = user.username
     for exp in db.query(ExperimentDB).filter_by(user_id=username).all():
@@ -10576,8 +11012,15 @@ def _delete_user_rows(db: Session, user: UserDB):
         db.query(SupportReplyDB).filter_by(ticket_id=ticket.id).delete()
         db.delete(ticket)
     for equipment in db.query(EquipmentDB).filter_by(owner_id=username).all():
-        db.query(EquipmentBookingDB).filter_by(equipment_id=equipment.id).delete()
+        _delete_equipment_history(db, equipment.id)
         db.delete(equipment)
+    running_devices = db.query(EquipmentRunDB.equipment_id).filter_by(operator=username, finished_at=None)
+    db.query(EquipmentDB).filter(EquipmentDB.id.in_(running_devices), EquipmentDB.status == "in_use").update(
+        {EquipmentDB.status: "available"}, synchronize_session=False)
+    db.query(EquipmentRunDB).filter_by(operator=username).delete()
+    db.query(EquipmentRepairDB).filter_by(reported_by=username).update(
+        {EquipmentRepairDB.reported_by: None}, synchronize_session=False)
+    db.query(ProjectWorklogDB).filter_by(author=username, source="local").delete()
     for organization in db.query(OrganizationDB).filter_by(owner_id=username).all():
         db.query(OrganizationMemberDB).filter_by(org_id=organization.id).delete()
         db.delete(organization)
