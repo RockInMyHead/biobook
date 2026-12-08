@@ -6655,16 +6655,19 @@ def _operation_timestamp():
     return datetime.datetime.now(ZoneInfo("Europe/Moscow")).replace(microsecond=0)
 
 
-def _record_csv(filename: str, headings, rows):
-    def safe(value):
+def _record_csv(filename: str, headings, rows, *, excel: bool = False):
+    def format_cell(value):
+        if isinstance(value, float):
+            number = f"{value:.4f}"
+            return number.replace(".", ",") if excel else number
         if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
             return "'" + value
         return value
 
     buffer = io.StringIO()
-    writer = csv.writer(buffer)
+    writer = csv.writer(buffer, delimiter=";" if excel else ",")
     writer.writerow(headings)
-    writer.writerows([safe(value) for value in row] for row in rows)
+    writer.writerows([format_cell(value) for value in row] for row in rows)
     return Response(buffer.getvalue().encode("utf-8-sig"), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"',
                              "Cache-Control": "private, no-store"})
@@ -6751,6 +6754,7 @@ def resolve_equipment_repair(equipment_id: str, repair_id: str, request: Request
 
 @app.get("/api/equipment/{equipment_id}/runs.csv")
 def export_equipment_runs(equipment_id: str, request: Request, start: str, end: str, operator: str = "",
+                          format: Literal["csv", "excel"] = "csv",
                           db: Session = Depends(get_db)):
     equipment = _equipment_for_user(db, request, equipment_id)
     start, end = _date_range(start, end, required=True)
@@ -6765,8 +6769,8 @@ def export_equipment_runs(equipment_id: str, request: Request, start: str, end: 
     return _record_csv("equipment-runs.csv",
         ("Прибор", "Сотрудник", "Начало", "Окончание", "Секунды", "Часы", "Анализ", "Результат"),
         ((equipment.name, run.operator, run.started_at, run.finished_at, run.duration_seconds,
-          f"{run.duration_seconds / 3600:.4f}", run.analysis, run.result)
-         for run in query.order_by(EquipmentRunDB.started_at)))
+          run.duration_seconds / 3600, run.analysis, run.result)
+         for run in query.order_by(EquipmentRunDB.started_at)), excel=format == "excel")
 
 
 INVENTORY_KINDS = {
@@ -10252,13 +10256,13 @@ def create_project_worklog(project_id: str, request: Request, entry: ProjectWork
 
 @app.get("/api/projects/{project_id}/worklogs.csv")
 def export_project_time(project_id: str, request: Request, start: str = "", end: str = "",
-                        author: str = "", db: Session = Depends(get_db)):
+                        author: str = "", format: Literal["csv", "excel"] = "csv", db: Session = Depends(get_db)):
     _require_project(db, request, project_id)
     start, end = _project_operation_filters(start, end)
     rows = _project_worklog_rows(db, project_id, start, end, author)
     return _record_csv("project-worklogs.csv", ("Дата", "Сотрудник", "Задача", "Секунды", "Часы", "Описание", "Источник"),
-                       ((log.worked_on, log.author, title, log.seconds, f"{log.seconds / 3600:.4f}",
-                         log.description, log.source) for log, title in rows))
+                       ((log.worked_on, log.author, title, log.seconds, log.seconds / 3600,
+                         log.description, log.source) for log, title in rows), excel=format == "excel")
 
 
 @app.get("/api/projects/{project_id}/exchange")

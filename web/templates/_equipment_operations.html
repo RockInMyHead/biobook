@@ -50,6 +50,7 @@
 <section class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="equipment-history">
     <h2 id="equipment-history" class="font-heading text-xl mb-2">Журнал работы</h2>
     <form method="get" action="{{ base_path }}/api/equipment/{{ item.id }}/runs.csv" class="flex flex-wrap items-end gap-2 mb-4">
+        <input type="hidden" name="format" value="excel">
         <label class="text-sm">Начало периода <input type="date" name="start" required value="{{ operations.month_start }}" class="form-input block"></label>
         <label class="text-sm">Конец периода <input type="date" name="end" required value="{{ operations.today }}" class="form-input block"></label>
         {% if item.owner_id == user %}<label class="text-sm">Логин сотрудника <input name="operator" class="form-input block"></label>{% endif %}
