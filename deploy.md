@@ -139,11 +139,14 @@ sudo journalctl -u biobook -f | grep --line-buffered 'telegram event='
 - Для Python-ячеек нужен Linux с bubblewrap и разрешёнными пользовательскими пространствами имён. Если профиль контейнера запрещает создание этих пространств имён, как стандартный профиль Docker Desktop, приложение отключает запуск ячеек. Проверьте запуск на целевом Linux-хосте.
 - В Docker Tailwind собирается из lock-файла. При установке через systemd выполните `npm ci` и `npm run build:css` в `web/`. Для PDF установите DejaVu Sans либо задайте путь к подходящему TrueType-шрифту в `PDF_EXPORT_FONT`.
 
-## Обмен с Jira Data Center
+## Обмен с Jira
 
-В закрытом окружении службы задайте `LABJOURNAL_JIRA_URL` (HTTPS-адрес Jira, включая путь установки), `LABJOURNAL_JIRA_TOKEN` (PAT сервисной учётки) и `LABJOURNAL_JIRA_PROJECTS` (JSON со связями, например `{"a1b2c3d4":"LAB"}`). Службе нужен сетевой доступ к Jira, а сервисной учётке — права на чтение задач и записей времени в подключённом проекте.
+В закрытом окружении службы задайте `LABJOURNAL_JIRA_URL` (HTTPS-адрес Jira) и `LABJOURNAL_JIRA_PROJECTS` (JSON со связями, например `{"a1b2c3d4":"LAB"}`). Службе нужен сетевой доступ к Jira, а учётке — права на чтение задач и записей времени в подключённом проекте.
 
-Владелец запускает импорт на вкладке «Календарь и часы». Импорт читает задачи и записи времени через REST API Jira. При повторе обновляются связанные задачи и импортированные записи за выбранный период. Сначала выполните обмен в тестовом проекте и сравните записи и длительность с Tempo.
+- Data Center. Укажите адрес с путём установки, если он есть. В `LABJOURNAL_JIRA_TOKEN` укажите PAT сервисной учётки.
+- Cloud. Укажите адрес сайта `https://<site>.atlassian.net` и ID сайта в `LABJOURNAL_JIRA_CLOUD_ID`. В `LABJOURNAL_JIRA_TOKEN` укажите токен Atlassian с правами чтения. Для токена личной учётки укажите её email в `LABJOURNAL_JIRA_EMAIL`. Для токена сервисной учётки используется Bearer без email. API вызывается через `api.atlassian.com`. [Настройка токенов Atlassian](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account) · [Токены сервисных учёток](https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/)
+
+Владелец запускает импорт на вкладке «Календарь и часы». Импорт читает задачи и записи времени через REST API Jira. При повторе обновляются связанные задачи и импортированные записи за выбранный период. Сначала выполните обмен в тестовом проекте и сравните записи и длительность с Tempo. Если Jira Cloud исключает старые записи из поиска по датам, сверяйте историю с журналом времени соответствующих задач.
 
 С префиксом установки и действующей сессией Lab-Journal владелец может получить задачи и время через `GET /api/projects/{project_id}/exchange?start=ГГГГ-ММ-ДД&end=ГГГГ-ММ-ДД`. Участники проекта могут записать время через `POST /api/projects/{project_id}/worklogs` с JSON `{"task_id":"…","date":"2027-03-10","minutes":45,"description":"Калибровка"}`. Для создания задач используется `POST /api/projects/{project_id}/tasks`.
 

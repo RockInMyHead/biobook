@@ -54,7 +54,7 @@ def is_russian_email(email: str) -> bool:
 
 
 from services.experiment_graph import ExperimentGraphScopePolicy
-from services.jira_dc import JiraClient, JiraError, JiraIntegration
+from services.jira import JiraClient, JiraError, JiraIntegration, jira_text
 from services.print_bridge_relay import BridgeError, PrintBridgeRelay
 from services.telegram_inbound import TelegramInboundPolicy
 from services.yookassa_webhook import YooKassaWebhookService
@@ -10324,7 +10324,7 @@ def _pull_jira_records(integration, start, end):
                     continue
                 author = _jira_object(log.get("author"))
                 logs[str(entry_id)] = (day, seconds, str(author.get("displayName") or author.get("name") or "Jira")[:200],
-                                       str(log.get("comment") or "")[:2000])
+                                       jira_text(log.get("comment"))[:2000])
             records[key] = (fields, str(status.get("key") or ""), str(assignee.get("name") or ""), logs)
     return records
 
@@ -10358,7 +10358,7 @@ def import_project_jira(project_id: str, request: Request, start: str = Form(...
             task = ProjectTaskDB(project_id=project_id, created_by=project.user_id)
             db.add(task)
         task.title = str(fields.get("summary") or issue_key)[:400]
-        task.description = str(fields.get("description") or "")[:10000]
+        task.description = jira_text(fields.get("description"))[:10000]
         task.status = categories.get(category, "Открыто")
         task.assignee = jira_user if jira_user in members else ""
         due = str(fields.get("duedate") or "")
