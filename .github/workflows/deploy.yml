@@ -1,17 +1,41 @@
 name: Deploy Lab-Journal demo only
 on:
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Check public pages only, without deployment
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-production
+  group: ${{ inputs.verify_only && 'verify-labjournal-demo' || 'deploy-production' }}
   cancel-in-progress: false
 
 jobs:
+  check:
+    if: inputs.verify_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check public website and version of demo assets
+        run: |
+          set -euo pipefail
+          for path in / /demo /demo/static/project-board.js; do
+            curl -sSL --max-time 25 -o "$RUNNER_TEMP/response" -w "$path HTTP %{http_code} in %{time_total}s\n" "https://labjournal.tech$path"
+            if [[ "$path" == /demo ]]; then
+              if grep -Fq 'Регистрация' "$RUNNER_TEMP/response"; then echo DEMO_CTA_FOUND; fi
+            fi
+          done
+          cmp -s "$RUNNER_TEMP/response" web/static/project-board.js
+          echo DEMO_BOARD_MATCHES
   demo:
-    if: github.ref == 'refs/heads/release/demo-only-20261217'
+    if: github.ref == 'refs/heads/release/demo-only-20261217' && !inputs.verify_only
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 20
