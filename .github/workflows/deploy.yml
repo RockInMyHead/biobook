@@ -2,6 +2,10 @@ name: Deploy Lab-Journal demo only
 on:
   workflow_dispatch:
     inputs:
+      demo_fixture:
+        description: Check a single demo workspace without deployment
+        type: boolean
+        default: false
       verify_only:
         description: Check public pages only, without deployment
         type: boolean
@@ -45,6 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Compile the WASI module on the runner
+        if: ${{ !inputs.demo_fixture }}
         run: |
           set -euo pipefail
           build="$RUNNER_TEMP/build"
@@ -100,7 +105,20 @@ jobs:
           echo "SSH to production failed" >&2
           exit 1
 
+      - name: Verify the selected demo workspace
+        if: inputs.demo_fixture
+        env:
+          SELECTION: ${{ secrets.DEMO_SELECTION_ONCE_0742 }}
+        run: |
+          set -euo pipefail
+          [[ "$SELECTION" =~ ^[0-9a-f]{64}$ ]]
+          file=$(ssh lj-prod 'set -eu; systemctl is-active --quiet biobook-demo; mktemp /tmp/lj-check.XXXXXXXX')
+          [[ "$file" =~ ^/tmp/lj-check\.[A-Za-z0-9]{8}$ ]]
+          trap 'ssh lj-prod "unlink -- $file"' EXIT
+          scp deploy/check-demo-fixture.py "lj-prod:$file"
+          printf '%s\n' "$SELECTION" | ssh lj-prod "sudo python3 -I -B '$file'"
       - name: Activate only the demo and check public routes
+        if: ${{ !inputs.demo_fixture }}
         run: |
           set -euo pipefail
           curl -fsSL --retry 2 --max-time 25 https://labjournal.tech/ -o /dev/null
