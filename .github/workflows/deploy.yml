@@ -87,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 2 --max-time 25 https://labjournal.tech/ -o /dev/null
-          stage=$(ssh lj-prod 'mktemp -d /tmp/labjournal-demo.XXXXXXXX')
+          stage=$(ssh lj-prod 'set -eu; for dir in /opt /tmp; do free=$(df -Pk "$dir" | tail -1 | tr -s " " | cut -d " " -f4); test "$free" -gt 3145728 || { echo "Insufficient disk space" >&2; exit 1; }; done; mktemp -d /tmp/labjournal-demo.XXXXXXXX')
           [[ "$stage" =~ ^/tmp/labjournal-demo\.[A-Za-z0-9]{8}$ ]]
           release="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           script="$stage/release-demo-only.sh"
@@ -112,7 +112,7 @@ jobs:
             mkdir "$RUNNER_TEMP/build"
             cp deploy/prepare-demo-runtime.sh "$RUNNER_TEMP/build/"
             bash "$RUNNER_TEMP/build/prepare-demo-runtime.sh" python3
-            rsync -rltz --timeout=180 "$RUNNER_TEMP/build/"{python,runtime} "lj-prod:$stage/"
+            rsync -rltz --timeout=180 "$RUNNER_TEMP/build/"{python,runtime} "lj-prod:$stage/fallback/"
           fi
           echo DEMO_RUNTIME_READY
           switched=yes

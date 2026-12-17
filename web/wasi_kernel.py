@@ -59,6 +59,17 @@ def execute(payload, cache, source):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--warmup"]:
         cache = (Path("data") / ".wasi-cache").resolve()
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        compiled = runtime.parent / "precompiled"
+        if compiled.is_dir():
+            import os
+            import shutil
+            import tempfile
+            for binary in compiled.glob("*.cwasm"):
+                with tempfile.NamedTemporaryFile(dir=cache, delete=False) as tmp:
+                    with binary.open("rb") as src:
+                        shutil.copyfileobj(src, tmp)
+                os.replace(tmp.name, cache / binary.name)
         output, error = execute(b'{"code":"print(42)","meta":{}}', str(cache), "")
         if error or output.strip() != "42":
             raise SystemExit("Demo WASI warmup failed")
