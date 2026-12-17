@@ -67,12 +67,10 @@ const taskHistory = (() => {
             if (!response.ok) throw new Error();
             const {history} = await response.json();
             if (signal.aborted) return;
-            message.textContent = history.length
-                ? 'Сначала новые записи · Время на вашем устройстве'
-                : 'Переходов пока нет. Здесь появятся изменения колонки.';
+            message.textContent = history.length ? '' : 'Переходов пока нет';
             for (const event of history) list.append(entry(event));
         } catch {
-            if (!signal.aborted) message.textContent = 'Не удалось загрузить историю. Нажмите «История переходов» ещё раз.';
+            if (!signal.aborted) message.textContent = 'Не удалось загрузить историю';
         }
     });
     function reset() {

@@ -32,7 +32,6 @@
 .ar-kpis>div:first-child{border:0}
 .ar-kpis b{font-size:26px;font-weight:650;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .ar-kpis>div:last-child b{color:var(--a)}
-.ar .ar-foot{border-top:1px solid var(--b);padding-top:12px;font-size:12px;max-width:none;margin-top:18px}
 .ar-empty{padding:55px 10px;text-align:center;color:var(--sub)}
 #ar-chart{position:relative;margin:20px 0 12px;overflow:auto;min-width:0}
 #ar-chart svg{display:block;margin:auto;max-height:370px}

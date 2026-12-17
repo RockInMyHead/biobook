@@ -11,7 +11,7 @@
 {% block content %}
 {% set route=base_path ~ '/analytics' %}
 <div class="ar">
-  <header class="ar-head"><div><h1>Аналитика проектов</h1><p>Задачи, сроки и трудозатраты команды</p></div>
+  <header class="ar-head"><div><h1>Аналитика проектов</h1></div>
     <div><a class="ar-btn" href="{{ base_path }}/projects{% if params.project %}?project={{ params.project|urlencode }}{% endif %}"><i data-lucide="columns-3"></i> К проектам</a>
     <a class="ar-btn ar-blue" href="{{ route }}?{{ export_query }}"><i data-lucide="download"></i> Скачать CSV</a></div>
   </header>
@@ -41,11 +41,10 @@
         <div class="ar-controls"><button class="ar-btn ar-blue">Применить</button><a class="ar-reset" title="Сбросить фильтры" aria-label="Сбросить фильтры" href="{{ route }}?report={{ report }}"><i data-lucide="rotate-ccw"></i></a></div>
       </form>
       <div class="ar-kpis">{% for label,value in metrics %}<div><small>{{ label }}</small><b>{{ number(value) }}</b></div>{% endfor %}</div>
-      <article class="ar-panel"><h2>{{ title }}</h2><p>{{ hint }}</p>
+      <article class="ar-panel"><h2>{{ title }}</h2>
         <script id="ar-data" type="application/json">{{ chart|tojson }}</script>
-        {% if not cards or not rows %}<div class="ar-empty">Нет данных для этого отчёта. Измените период или фильтры.</div>
+        {% if not cards or not rows %}<div class="ar-empty">Нет данных за период</div>
         {% else %}<div id="ar-chart" aria-label="{{ title }}"></div><div id="ar-legend"></div>{% endif %}
-        <p class="ar-foot">Время по Москве. История статусов ведётся с первого наблюдения. Дата регистрации берётся из Jira, если она передана в ISO 8601. Иначе используется дата создания карточки или первого импорта. {% if planning %}План и ручные оценки текущие, факт и статус на конец периода. Прочерк означает отсутствие оценки.{% else %}Исполнитель, версия и категория указаны на сегодня.{% endif %}</p>
       </article>
       <article class="ar-panel ar-table"><h2>Данные отчёта</h2>
       <div class="ar-scroll"><table><thead><tr>{% for heading in headings %}<th>{{ heading }}</th>{% endfor %}</tr></thead>
@@ -55,7 +54,7 @@
         {% else %}{{ number(v) }}{% endif %}</td>{% endfor %}
       </tr>{% else %}<tr><td colspan="{{ headings|length }}">Нет записей за период</td></tr>{% endfor %}</tbody></table></div></article>
       {% if cards %}
-      <details class="ar-panel ar-table" id="ar-issues"><summary>Задачи выборки · {{ cards|length }}</summary>
+      <details class="ar-panel ar-table" id="ar-issues"><summary>Задачи · {{ cards|length }}</summary>
         <button class="ar-reset" type="button" id="ar-all" hidden>Показать все группы</button>
         <div class="ar-scroll"><table><thead><tr><th>Ключ</th><th>Название</th><th>Исполнитель</th><th>Колонка</th><th>Версия</th><th>Проект</th></tr></thead>
         <tbody>{% for c in cards %}<tr data-value="{{ c[params.group] }}"><td><a href="{{ base_path }}/projects?{{ c.link }}">{{ c.key }}</a></td><td>{{ c.title }}</td><td>{{ c.assignee }}</td><td>{{ c.status }}</td><td>{{ c.version }}</td><td>{{ c.project }}</td></tr>{% endfor %}</tbody></table></div>

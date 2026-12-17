@@ -151,6 +151,7 @@ jobs:
           }
           for report in flow control groups pie resolution since recent age balance tracking load release; do
             probe "analytics?report=$report" 'id="ar-data"'
+            if grep -Fq 'class="ar-foot"' "$RUNNER_TEMP/fixture"; then exit 1; fi
           done
           probe 'analytics?report=tracking&export=csv' 'LAB-102'
           echo DEMO_ANALYTICS_12_CSV_OK

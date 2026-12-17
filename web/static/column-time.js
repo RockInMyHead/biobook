@@ -15,7 +15,8 @@
     }
 
     form.addEventListener('input', () => {
-        clear('Нажмите «Показать», чтобы обновить отчёт.');
+        clear('');
+        notice.hidden = true;
     });
     form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -28,7 +29,7 @@
             query.delete('assignee');
             query.set('unassigned', 'true');
         }
-        clear('Считаем время по задачам…');
+        clear('Загрузка…');
         pending = new AbortController();
         const {signal} = pending;
         try {

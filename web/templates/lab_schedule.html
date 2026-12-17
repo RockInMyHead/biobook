@@ -41,8 +41,8 @@
   </section>
   <section class="ls-box">
     <h2>Отработанные часы</h2>
-    <p class="ls-note">Сумма записей из журнала и Jira. Норма на человека — {{ workdays }} будн. × {{ number(norm) }} ч. В общем итоге каждый сотрудник с записями учитывается один раз. Праздники, отпуска и расписание смен в норму не входят.</p>
-    {% if not workdays %}<p class="ls-note">В периоде нет будних дней. Процент загрузки не рассчитывается.</p>{% endif %}
+    <p class="ls-note">Норма на человека · {{ workdays }} будн. × {{ number(norm) }} ч</p>
+    {% if not workdays %}<p class="ls-note">В периоде нет будних дней.</p>{% endif %}
     {% if groups %}
     <div class="ls-scroll"><table>
       <thead><tr><th>{{ 'Проект / Сотрудник' if group=='project' else 'Сотрудник / Проект' }}</th><th>Факт, ч</th><th>Норма, ч</th><th>Загрузка</th></tr></thead>
@@ -60,7 +60,7 @@
       {% endfor %}
       <tfoot><tr><th>Всего</th><td>{{ number(total.hours) }}</td><td>{{ number(total.norm) }}</td><td>{{ pct(total.percent) }}</td></tr></tfoot>
     </table></div>
-    {% else %}<p class="ls-empty">За этот период записей нет. Измените фильтры или добавьте время в проекте.</p>{% endif %}
+    {% else %}<p class="ls-empty">Нет записей за период</p>{% endif %}
   </section>
 {% else %}
   <section class="ls-box">
@@ -85,7 +85,6 @@
       {% endfor %}
       <button id="ls-reset">Сбросить</button>
     </div>
-    <p class="ls-note">Фильтр проекта применяется к задачам и сменам. События приборов показываются по доступу к оборудованию. Время московское.</p>
     <div class="ls-layout">
       <div class="ls-grid" id="ls-grid">
         {% for name in ('Пн','Вт','Ср','Чт','Пт','Сб','Вс') %}<strong>{{ name }}</strong>{% endfor %}
@@ -102,8 +101,7 @@
     </div>
   </section>
   <section class="ls-box" id="ls-equipment">
-    <div class="ls-row"><h2>Время работы приборов</h2><a href="{{ base_path }}/equipment-reports">Отчёт по оборудованию {{ icon('arrow-up-right') }}</a></div>
-    <p class="ls-note">За {{ title|lower }}, в пределах выбранных фильтров. Сеансы считаются до завершения или текущего момента. Брони не добавляют часы работы.</p>
+    <div class="ls-row"><h2>Время работы приборов · {{ title|lower }}</h2><a href="{{ base_path }}/equipment-reports">Отчёт по оборудованию {{ icon('arrow-up-right') }}</a></div>
     <div id="ls-usage"></div>
   </section>
   {% if owned %}

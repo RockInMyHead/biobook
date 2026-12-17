@@ -349,8 +349,7 @@
     </div>
 
     <section id="tab-column-time" class="tab-content" style="display:none;" aria-labelledby="columnTimeTab">
-        <h2 class="font-heading text-xl">Отчёт по времени в колонках</h2>
-        <p class="ct-description">Обе даты входят в период. Время считаем по Москве и складываем все интервалы в каждой колонке.</p>
+        <h2 class="font-heading text-xl">Время по колонкам</h2>
         <form id="columnReportForm" action="{{ base_path }}/api/projects/{{ current_project.id|urlencode }}/column-time">
             <label>Начало периода<input type="date" name="start" id="reportStart" value="{{ report_dates[0] }}" required></label>
             <label>Конец периода<input type="date" name="end" id="reportEnd" value="{{ report_dates[1] }}" required></label>
@@ -500,7 +499,7 @@
                 </div>
             </div>
             <div class="grid grid-cols-2 gap-3">
-                <label class="text-sm">Версия<input id="taskRelease" class="form-input" maxlength="200" placeholder="Например, серия 01"></label>
+                <label class="text-sm">Версия<input id="taskRelease" class="form-input" maxlength="200" placeholder="Серия 01"></label>
                 <label class="text-sm">Категория<input id="taskCategory" class="form-input" maxlength="200" placeholder="Измерения"></label>
                 <label class="text-sm">Исходная оценка, ч<input id="taskEstimate" type="number" step="any" min="0" max="100000" class="form-input" placeholder="Нет оценки"></label>
                 <label class="text-sm">Остаток, ч<input id="taskRemaining" type="number" step="any" min="0" max="100000" class="form-input" placeholder="Автоматически"></label>
@@ -509,7 +508,6 @@
                 <label class="text-sm">Прибор<select id="taskInstrument" class="form-input"><option value="">Не выбран</option>
                 {% for key,value in linked_instruments.items() %}<option value="{{ key }}">{{ value }}</option>{% endfor %}</select></label>
             </div>
-            <p class="text-xs" style="color:var(--text-muted)">Оставьте остаток пустым, чтобы вычитать часы из плана автоматически. Время округляется до минуты.</p>
             <p id="taskSaveError" role="alert" class="text-sm" style="color:var(--low-stock-text)" hidden></p>
             <div class="flex gap-3 pt-2">
                 <button id="taskDeleteBtn" onclick="deleteTask()" class="px-5 py-2.5 rounded-full text-sm border" style="display:none; border-color: var(--glass-border); color: #ef4444;">Удалить</button>

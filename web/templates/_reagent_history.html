@@ -1,14 +1,13 @@
 <section id="usage-history" class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="usage-heading">
     <h2 id="usage-heading" class="font-heading text-xl">История расхода</h2>
     {% if operations.entries %}
-    <p class="usage-meta">Сначала новые операции · Время по Москве</p>
     <ol>
         {% for entry in operations.entries %}
         {% set event = entry.event %}
         {% set debit = event.stock_change.startswith('-') %}
         <li class="usage-entry">
             <div class="usage-meta usage-by">
-                <time datetime="{{ event.changed_at }}">{{ entry.when }}</time>
+                <time datetime="{{ event.changed_at }}">{{ entry.when }} МСК</time>
                 <span>{{ event.actor_name }}{% if event.actor_name != event.actor %} ({{ event.actor }}){% endif %}</span>
             </div>
             <div class="usage-line">
@@ -31,7 +30,7 @@
         {% endfor %}
     </ol>
     {% else %}
-    <p class="usage-meta">{{ 'На этой странице операций нет.' if operations.page > 1 else 'Здесь появятся списания и возвраты при сохранении расхода на этапе эксперимента.' }}</p>
+    <p class="usage-meta">{{ 'На этой странице операций нет.' if operations.page > 1 else 'Списаний пока нет' }}</p>
     {% endif %}
     {% if operations.more or operations.page > 1 %}
     <nav class="usage-pages" aria-label="Страницы истории расхода">

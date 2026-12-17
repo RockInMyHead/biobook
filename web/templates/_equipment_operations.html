@@ -45,14 +45,14 @@
                     style="background:var(--primary);color:var(--primary-fg)">Начать работу</button>
         </form>
     {% else %}
-        <p class="text-sm">Начать работу сейчас нельзя. Проверьте статус прибора.</p>
+        <p class="text-sm">Прибор недоступен</p>
     {% endif %}
 </section>
 
 <section id="repair" class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="equipment-repair">
     <h2 id="equipment-repair" class="font-heading text-xl mb-2">Ремонт</h2>
     {% if repair %}
-        <p class="mb-2">Задача открыта. Ответственный · {{ 'Я' if repair.assignee==user else repair.assignee }}.</p>
+        <p class="mb-2">Ответственный · {{ 'Я' if repair.assignee==user else repair.assignee }}.</p>
         <p class="text-sm break-words whitespace-pre-wrap mb-3">{{ repair.description }}</p>
         {% if issue %}
         <div class="text-sm mb-3" style="overflow-wrap:anywhere">
@@ -60,7 +60,6 @@
             {% if issue.operator %}<p class="mt-2">Оператор {{ 'получил уведомление' if issue.read_at else 'уведомлён в журнале' }} · {{ 'Я' if issue.operator==user else issue.operator }}</p>{% endif %}
             {% if issue.project_id and repair.assignee == user %}
             <a class="block underline mt-2" href="{{ base_path }}/projects?project={{ issue.project_id }}">Открыть доску ремонта</a>
-            <p class="mt-2">Чтобы снять блокировку, завершите ремонт здесь или перенесите задачу в «Выполнено».</p>
             {% endif %}
             {% if demo_mode %}<details class="mt-2">
                 <summary class="cursor-pointer">Пример сообщения Telegram</summary>
@@ -68,9 +67,9 @@
                     <strong>Ошибка · {{ item.name }}</strong>
                     <p>{{ issue.message }}</p>
                     <p>Оператор · {{ issue.operator or 'Нет активного сеанса' }}</p>
-                    <p>Назначен ремонт. Новые сеансы заблокированы.</p>
+                    <p>Прибор на ремонте</p>
                 </div>
-                <small>Предпросмотр. Отправка в Telegram в демо отключена.</small>
+                <small>Демо без отправки</small>
             </details>{% endif %}
         </div>
         {% endif %}
@@ -86,7 +85,7 @@
                 <label>Что произошло? <textarea name="description" maxlength="2000" rows="3" required class="form-input w-full"></textarea></label>
                 <label>Код ошибки <input name="error_code" maxlength="80" class="form-input w-full" placeholder="Если известен"></label>
                 <label>Запись из журнала прибора <textarea name="log_entry" maxlength="1500" rows="2" class="form-input w-full" placeholder="Вставьте сообщение об ошибке без личных данных"></textarea></label>
-                <p class="text-sm">Владелец получит задачу на ремонт, а текущий оператор увидит уведомление в журнале. Новые сеансы будут заблокированы.</p>
+                <p class="text-sm">До закрытия ремонта новые сеансы заблокированы.</p>
                 <button type="submit" class="rounded-full px-4 py-3 border justify-self-start" style="border-color:var(--glass-border)">Создать задачу на ремонт</button>
             </form>
         </details>

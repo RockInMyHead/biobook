@@ -345,6 +345,9 @@
 
 {% if show_onboarding %}
 <div class="liquid-glass rounded-2xl p-6 md:p-8 mb-8" style="border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--glass-border));">
+    {% if demo_mode %}
+    <h2 class="text-xl font-heading mb-4">Лабораторных работ пока нет</h2>
+    {% else %}
     <h2 class="text-xl md:text-2xl font-heading mb-2">Добро пожаловать в лабораторный журнал</h2>
     <p class="text-sm mb-4 leading-relaxed" style="color: var(--text-muted); max-width: 40rem;">
         Создайте первую лабораторную работу по шаблону: цель, материалы, ход работы, результаты и выводы.
@@ -357,6 +360,7 @@
         <li>Заполняйте этапы по порядку — как в бумажном журнале</li>
         <li>Добавляйте фото, при необходимости распознавайте текст (OCR)</li>
     </ol>
+    {% endif %}
     <button onclick="openModal()" class="font-bold py-2.5 px-5 rounded-full text-sm" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;">
         Создать первую лабораторную
     </button>
@@ -478,7 +482,6 @@
         
         <div class="mb-6">
             <h2 id="newExpModalHeading" class="text-2xl font-heading font-bold mb-2">Новая лабораторная</h2>
-            <p class="text-sm" style="color: var(--text-muted);">Выберите шаблон и начните запись по этапам</p>
         </div>
         
         <form action="{{ base_path }}/create_experiment" method="POST" style="min-width:0;max-width:100%;">

@@ -71,6 +71,7 @@ def check():
         assert response.status_code == 200, report
         assert 'no-store' in response.headers['cache-control']
         soup = BeautifulSoup(response.content, 'html.parser')
+        assert not soup.select('.ar-foot, .ar-panel > p'), report
         chart = json.loads(soup.select_one('#ar-data').string)
         assert chart['labels'] and chart['series'], report
         assert all(len(s[1]) == len(chart['labels']) for s in chart['series']), report

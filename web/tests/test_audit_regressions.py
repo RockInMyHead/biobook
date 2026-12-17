@@ -364,7 +364,7 @@ class AuditRegressions(unittest.TestCase):
         api = self.prefix + "/api/reagents"
         rid = owner.post(api, json=dict(name="Раствор", amount="100", unit="мл")).json()["id"]
         card = self.prefix + "/inventory/reagent/" + rid
-        self.assertIn("Здесь появятся списания", owner.get(card).text)
+        self.assertIn("Списаний пока нет", owner.get(card).text)
         when = datetime.datetime.fromisoformat("2026-12-16T12:34:56+03:00")
         def save(revision, amount):
             tag = f'<span data-reagent-id="{rid}" data-reagent-amount="{amount}" data-reagent-unit="мл"></span>'

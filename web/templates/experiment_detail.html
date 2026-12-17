@@ -629,7 +629,6 @@
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
             <div>
                 <h3 class="text-xl font-heading font-semibold">Файлы</h3>
-                <p class="text-sm" style="color: var(--text-muted);">Загружайте и обменивайтесь файлами внутри этой лаборатории</p>
             </div>
             <label class="font-bold py-2.5 px-5 rounded-full transition-colors text-sm cursor-pointer" style="background: var(--primary); color: var(--primary-fg);">
                 <i data-lucide="upload" class="w-4 h-4 inline mr-1"></i>Загрузить
@@ -667,13 +666,12 @@
         </button>
         <div class="mb-6">
             <h2 id="modalTitle" class="text-2xl font-heading font-bold mb-2">Добавить этап</h2>
-            <p class="text-sm" style="color: var(--text-muted);">Определите следующий шаг в исследовании</p>
         </div>
         <form action="{{ base_path }}/experiment/{{ user }}/{{ exp.id }}/add_node" method="POST">
             <input type="hidden" id="levelIdxInput" name="level_idx" value="-1">
             <div class="mb-4">
                 <label class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Название</label>
-                <input type="text" name="title" class="form-input" required placeholder="Например: Подготовка образцов">
+                <input type="text" name="title" class="form-input" required placeholder="Подготовка образцов">
             </div>
             <div class="mb-6">
                 <label class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Описание</label>
@@ -698,13 +696,10 @@
         if (!modal) return;
         document.getElementById('levelIdxInput').value = levelIdx;
         const title = document.getElementById('modalTitle');
-        const sub = modal.querySelector('.mb-6 p');
         if (levelIdx === -1) {
             title.innerText = 'Добавить новый этап';
-            if (sub) sub.textContent = 'Новый уровень ниже текущего дерева';
         } else {
             title.innerText = 'Параллельный этап';
-            if (sub) sub.textContent = 'На одной линии с этапом ' + (Number(levelIdx) + 1);
         }
         modal.classList.add('active');
     }
@@ -1105,7 +1100,7 @@
                 container.innerHTML = `
                     <div class="text-center py-12" style="color: var(--text-muted);">
                         <i data-lucide="folder-open" class="w-10 h-10 mx-auto mb-3 opacity-40"></i>
-                        <p>Файлов пока нет. Загрузите первый файл.</p>
+                        <p>Файлов пока нет</p>
                     </div>`;
                 if (typeof lucide !== 'undefined') lucide.createIcons();
                 return;

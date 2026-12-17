@@ -12,22 +12,21 @@ DAY = timedelta(days=1)
 DONE = "Выполнено"
 ACTIVE = ("В работе", "Проверка")
 REPORTS = {
-    "flow": ("Agile", "Суммарный поток", "Число задач по колонкам на конец каждого дня. Сегодня показано состояние на момент запроса.", "area"),
-    "control": ("Agile", "Диаграмма управления", "Каждая точка — завершённый цикл. Учитываем время в работе и на проверке, без пауз. После повторного открытия начинается новый цикл.", "scatter"),
-    "groups": ("Анализ запросов", "Одноуровневая группировка", "Состав задач по выбранному полю на конец периода. Выберите строку, чтобы увидеть задачи группы.", "bar"),
-    "pie": ("Анализ запросов", "Круговая диаграмма", "Как распределяются задачи по выбранному полю на конец периода. Доли рассчитаны от всех задач выборки.", "pie"),
-    "resolution": ("Анализ запросов", "Время решения", "Среднее календарное время от регистрации до последнего закрытия для задач, завершённых за период и остающихся закрытыми.", "bar"),
-    "since": ("Анализ запросов", "Запросы по времени «с момента»", "Число задач по выбранному полю даты. Каждая задача учитывается один раз.", "bar"),
-    "recent": ("Анализ запросов", "Недавно созданные запросы", "Сколько задач каждого дня регистрации осталось открытыми и сколько закрыто к концу периода.", "stack"),
-    "age": ("Анализ запросов", "Средний возраст открытых задач", "Среднее время с регистрации для задач, открытых на конец каждого дня. Пропуски означают, что открытых задач не было.", "line"),
-    "balance": ("Анализ запросов", "Созданные и решённые задачи", "Сравнение новых задач и переходов в «Выполнено». Повторное закрытие учитывается отдельным событием.", "line"),
-    "tracking": ("Прогноз и управление", "Отслеживание времени", "Исходная оценка, записанные часы и остаток. Автоматический остаток вычитает все учтённые часы из плана. Ручная оценка имеет приоритет.", "bar"),
-    "load": ("Прогноз и управление", "Загруженность пользователей", "Оставшиеся часы по открытым задачам каждого исполнителя. В таблице — разбивка по проектам. Фактически отработанные часы смотрите в разделе «Загрузка».", "bar"),
-    "release": ("Прогноз и управление", "Сводка работ над версией", "Открытые задачи, исполнители и остаток по каждой версии. Выберите версию в фильтре для разбора её задач.", "bar"),
+    "flow": ("Agile", "Суммарный поток", "area"),
+    "control": ("Agile", "Диаграмма управления", "scatter"),
+    "groups": ("Задачи", "Группировка задач", "bar"),
+    "pie": ("Задачи", "Круговая диаграмма", "pie"),
+    "resolution": ("Задачи", "Время решения", "bar"),
+    "since": ("Задачи", "Задачи по датам", "bar"),
+    "recent": ("Задачи", "Новые задачи", "stack"),
+    "age": ("Задачи", "Средний возраст открытых задач", "line"),
+    "balance": ("Задачи", "Созданные и решённые задачи", "line"),
+    "tracking": ("Прогноз и управление", "Отслеживание времени", "bar"),
+    "load": ("Прогноз и управление", "Нагрузка по исполнителям", "bar"),
+    "release": ("Прогноз и управление", "Задачи по версиям", "bar"),
 }
 GROUPS = {"status":"Колонка", "assignee":"Исполнитель", "project":"Проект", "priority":"Приоритет", "category":"Категория", "version":"Версия"}
 DATES = {"created":"Регистрация", "changed":"Последний переход", "closed":"Закрытие", "start":"Начало по плану", "due":"Срок по плану"}
-PLANNING = {"tracking", "load", "release"}
 
 
 def import_planning(task, fields):
@@ -146,16 +145,16 @@ def build(tasks, history, work, labels, first, now, report, group, field):
 
     open_cards = [c for c in cards if c["status"] != DONE]
     index = {c["id"]:c for c in cards}
-    metrics = [("Задач в выборке", len(cards)), ("Открыто", len(open_cards)),
+    metrics = [("Всего задач", len(cards)), ("Открыто", len(open_cards)),
                ("Закрытий за период", sum(t["closed"] for t in by_day.values())),
                ("Часов за период", round(sum(c["period"] for c in cards),2))]
-    chart = {"kind": REPORTS[report][3], "labels":[], "series":[], "unit":"задач"}
+    chart = {"kind": REPORTS[report][2], "labels":[], "series":[], "unit":"задач"}
     if report == "control":
         headers = ["Дата закрытия", "Ключ", "Задача", "Цикл, ч"]
         for at, tid, length in sorted(cycles):
             card = index[tid]
             add([at.strftime("%Y-%m-%d %H:%M"),card["key"],card["title"],length],card)
-        chart.update(labels=[r[1] for r in rows], series=[["Время цикла",[r[3] for r in rows]]], unit="ч")
+        chart.update(labels=[r[1] for r in rows], series=[["Работа и проверка",[r[3] for r in rows]]], unit="ч")
     elif report in ("groups","pie"):
         counts = Counter(c[group] for c in cards)
         headers = [GROUPS[group],"Задач","Доля, %"]
@@ -278,7 +277,7 @@ def register(lj):
         response = lj.templates.TemplateResponse(request, "lab_reports.html",dict(
             user=user,active_page="analytics",report=report,params=query,options=options,
             export_query=urlencode(dict(query,report=report,export="csv")),projects=projects,
-            versions=versions,authors=authors,groups=GROUPS,dates=DATES,planning=report in PLANNING,
-            title=REPORTS[report][1],hint=REPORTS[report][2],today=today.date().isoformat(),**result))
+            versions=versions,authors=authors,groups=GROUPS,dates=DATES,
+            title=REPORTS[report][1],today=today.date().isoformat(),**result))
         response.headers["Cache-Control"]="private, no-store"
         return response

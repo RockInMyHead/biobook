@@ -24,7 +24,6 @@
 <a href="{{ base_path }}/projects?user={{ user | urlencode }}" class="inline-flex items-center gap-2 text-sm mb-3"
    style="color: var(--text-accent);"><i data-lucide="arrow-left" class="w-4 h-4" aria-hidden="true"></i> К проектам</a>
 <h1 class="text-3xl md:text-4xl font-heading tracking-tight">Нагрузка команды</h1>
-<p class="text-sm mt-2 mb-5 team-muted">Задачи и сроки сотрудников по доступным вам проектам.</p>
 <p id="team-refresh-status" class="team-refresh text-sm my-3" role="status" hidden></p>
 <section id="team-workload" class="liquid-glass rounded-xl" data-refresh-url="{{ base_path }}/api/projects/team/workload">
     {% include "team_workload_rows.html" %}

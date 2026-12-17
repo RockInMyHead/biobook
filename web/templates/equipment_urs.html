@@ -16,7 +16,6 @@
     <div class="urs-row urs-title">
         <div>
             <h1 class="font-heading">Загрузка оборудования</h1>
-            <p>Показаны все сеансы на ваших приборах и ваши сеансы на общих приборах. Время московское.</p>
         </div>
         <a class="urs-button" href="{{ base_path }}/equipment-reports.csv?{{ query_string }}"><i data-lucide="download"></i> Скачать часы в CSV</a>
     </div>
@@ -46,12 +45,11 @@
     <section class="urs-stats liquid-glass urs-panel" aria-label="Итого за период">
         <div><p>Работа на приборах</p><strong>{{ hours(total) }} ч</strong></div>
         <div><p>Сеансы</p><strong>{{ rows|length }}</strong></div>
-        <div><p>Приборы в работе за период</p><strong>{{ summaries|selectattr('count')|list|length }} <small>из {{ summaries|length }}</small></strong></div>
-        <div><p>Ремонт своих приборов</p><strong>{{ hours(downtime) }} ч</strong></div>
+        <div><p>Приборы в работе</p><strong>{{ summaries|selectattr('count')|list|length }} <small>из {{ summaries|length }}</small></strong></div>
+        <div><p>Простой на ремонте</p><strong>{{ hours(downtime) }} ч</strong></div>
     </section>
     <section class="urs-panel liquid-glass">
         <div class="urs-row"><h2 class="font-heading">Часы по приборам</h2><a href="#log">Журнал событий ↓</a></div>
-        <p>Пересекающие границы сеансы учтены в пределах периода. Текущие сеансы и ремонты рассчитаны на {{ stamp(as_of) }}. На время ремонта действуют только даты и выбор прибора.</p>
         {% for s in summaries %}
         <div class="urs-bars">
             <a href="{{ base_path }}/inventory/equipment/{{ s.device.id }}">{{ s.device.name }}</a>
@@ -65,7 +63,7 @@
         <h2 class="font-heading">Журнал сеансов</h2>
         {% if rows %}
         <div class="urs-scroll" tabindex="0" role="region" aria-label="Сеансы и результаты">
-            <table><thead><tr><th>Прибор и оператор</th><th>Время в периоде</th><th>Часы</th><th>Анализ и результат</th><th>Параметры</th><th>Метки</th></tr></thead><tbody>
+            <table><thead><tr><th>Прибор и оператор</th><th>Время, МСК</th><th>Часы</th><th>Анализ и результат</th><th>Параметры</th><th>Метки</th></tr></thead><tbody>
             {% for row in rows %}
             <tr>
                 <td><a href="{{ base_path }}/inventory/equipment/{{ row.device.id }}">{{ row.device.name }}</a><small>{{ 'Я' if row.run.operator==user else row.run.operator }}</small></td>
@@ -75,13 +73,12 @@
                 <td>{% for field in row.fields %}{% if field %}<small>{{ titles[loop.index0] }} · {{ field }}</small>{% endif %}{% endfor %}</td>
                 <td>{% for tag in row.tags %}<span class="urs-chip">{{ tag }}</span>{% else %}—{% endfor %}</td>
             </tr>{% endfor %}</tbody></table>
-        </div>{% else %}<p>Сеансов по этим условиям нет. Попробуйте изменить период или убрать фильтр.</p>{% endif %}
+        </div>{% else %}<p>Сеансов нет</p>{% endif %}
     </section>
     <section id="log" class="urs-panel liquid-glass">
         <div class="urs-row"><h2 class="font-heading">Журнал событий</h2>
             <a href="{{ base_path }}/equipment-events.csv?{{ query_string }}">События в CSV ↓</a>
         </div>
-        <p>Все доступные события за период по выбранным приборам, включая ошибки и ремонты. Фильтры сеансов здесь не действуют.</p>
         {% for event in events %}
         <div class="urs-event">
             <time>{{ event.created[8:10] }}.{{ event.created[5:7] }}.{{ event.created[:4] }} {{ event.created[11:19] }}</time>

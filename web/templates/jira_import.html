@@ -16,7 +16,7 @@
             <strong id="jiraFilename">Выберите файл или перетащите сюда</strong>
             <span id="jiraFileHelp">CSV или JSON · UTF-8 · до 5 МБ и 2 000 задач</span>
         </label>
-        <p>В файле нужны ключ задачи, название, исполнитель и статус. Дополнительно можно указать дату создания в формате ISO 8601, версию, категорию и оценки в секундах.</p>
+        <p>Обязательные поля — ключ, название, исполнитель и статус.</p>
         <a class="jira-example" href="{{ base_path }}/projects/{{ current_project.id|urlencode }}/operations#ops-jira">Обмен с Jira по API →</a>
         <a class="jira-example" href="{{ base_path }}/static/jira-example.csv" download>
             <i data-lucide="download" class="w-4 h-4" aria-hidden="true"></i>Скачать пример CSV
@@ -34,12 +34,12 @@
             <div><dt>Без изменений</dt><dd id="jiraUnchanged"></dd></div>
             <div><dt>Ошибки</dt><dd id="jiraFailed"></dd></div>
         </dl>
-        <p id="jiraExternal" hidden>Имена исполнителей вне команды сохранены без выдачи доступа к проекту.</p>
+        <p id="jiraExternal" hidden>Внешним исполнителям доступ не выдан.</p>
         <p id="jiraMine" hidden>На доске включён фильтр «Только мои задачи».</p>
         <section id="jiraProblems" hidden>
             <h3>Не удалось загрузить</h3>
             <ul id="jiraRows" tabindex="0" aria-label="Ошибки импорта"></ul>
-            <p>Исправьте эти записи и загрузите файл ещё раз. Задачи с тем же ключом не продублируются.</p>
+            <p>Исправьте ошибки и загрузите файл повторно.</p>
         </section>
         <div class="jira-actions">
             <button type="button" id="jiraRetry">Другой файл</button>

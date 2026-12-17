@@ -13,7 +13,5 @@
 </nav>
 {% endif %}
 {% if can_load_examples %}
-<form class="lab-examples" method="post" action="{{ base_path }}/demo-examples"><span>Добавьте учебные проекты с историей задач, измерениями и сменами. Ваши записи сохранятся.</span><button>Добавить примеры</button></form>
-{% elif lab_path=='dashboard' and request.state.demo_guest %}
-<div class="lab-examples"><span><strong>Демонстрационная лаборатория</strong> · Учебные данные можно менять в своём кабинете.</span><a href="{{ base_path }}/analytics">Открыть отчёты →</a></div>
+<form class="lab-examples" method="post" action="{{ base_path }}/demo-examples"><span>Учебные проекты, измерения и смены</span><button>Добавить примеры</button></form>
 {% endif %}
