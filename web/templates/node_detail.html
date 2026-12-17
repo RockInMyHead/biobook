@@ -1011,6 +1011,20 @@
             font: 500 .75rem 'Inter', system-ui, sans-serif;
         }
         .insert-result-btn { min-height: 36px; margin-top: .55rem; }
+        #reagentPicker { overflow-wrap: anywhere; }
+        #reagentPicker input {
+            width: 100%; min-height: 44px; margin-top: .35rem; padding: .6rem .75rem;
+            color: var(--nb-text); border: 1px solid var(--nb-border-strong);
+            border-radius: 10px; background: var(--nb-panel-solid); font-size: 1rem;
+        }
+        #reagentPicker input:focus { outline: 2px solid var(--nb-accent); }
+        #reagentStock { color: var(--nb-accent); font-weight: 600; }
+        #reagentError { border-left: 3px solid #ef5350; padding: .5rem .75rem; background: #ef535016; }
+        #reagentChoices { max-height: 42vh; overflow-y: auto; margin: .5rem 0; }
+        #reagentPicker .tool-btn { min-height: 42px; }
+        #reagentPicker .note-dialog-actions { margin-top: 1rem; }
+        #reagentPicker .primary { margin-left: auto; }
+        #editor .reagent-edit { margin: .2rem .35rem; color: var(--nb-accent); background: var(--nb-accent-soft); }
         .reagent-choice {
             width: 100%; min-height: 44px; height: auto; padding: .55rem .7rem;
             justify-content: flex-start; text-align: left; overflow-wrap: anywhere;
@@ -1319,11 +1333,26 @@
     </dialog>
     <dialog id="reagentPicker" class="note-dialog" aria-labelledby="reagentPickerTitle">
         <h2 id="reagentPickerTitle">Добавить реактив</h2>
-        <label for="reagentSearch">Поиск по названию</label>
-        <input id="reagentSearch" type="search" class="form-input w-full" autocomplete="off" placeholder="Название реактива">
-        <div id="reagentChoices" role="group" aria-label="Доступные реактивы"></div>
-        <p id="reagentPickerStatus" role="status"></p>
-        <div class="note-dialog-actions"><form method="dialog"><button class="tool-btn">Закрыть</button></form></div>
+        <div id="reagentList">
+            <label for="reagentSearch">Поиск по названию</label>
+            <input id="reagentSearch" type="search" autocomplete="off" placeholder="Название реактива">
+            <div id="reagentChoices" role="group" aria-label="Доступные реактивы"></div>
+            <p id="reagentPickerStatus" role="status"></p>
+        </div>
+        <form id="reagentForm" hidden>
+            <p id="reagentLabel"></p>
+            <p id="reagentStock"></p>
+            <label for="reagentAmount">Расход <span id="reagentUnit"></span></label>
+            <input id="reagentAmount" inputmode="decimal" autocomplete="off" placeholder="Необязательно"
+                   aria-describedby="reagentHint reagentError">
+            <p id="reagentHint"></p>
+        </form>
+        <p id="reagentError" role="alert" hidden></p>
+        <div class="note-dialog-actions">
+            <button type="button" class="tool-btn" id="reagentCancel">Отмена</button>
+            <button type="button" class="tool-btn" id="reagentBack" hidden>К списку</button>
+            <button type="submit" form="reagentForm" class="tool-btn primary" id="reagentSave" hidden>Сохранить</button>
+        </div>
     </dialog>
     {% endif %}
 
@@ -1574,6 +1603,22 @@
             saveTimeout = setTimeout(flushAutosave, 1000);
         }
 
+        async function saveNoteHtml(html) {
+            const annotation_url = getNoteEditor().dataset.annotationUrl || '';
+            const response = await fetch('{{ base_path }}/api/node/save', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ exp_id, node_id, html, annotation_url, revision: noteRevision }),
+            });
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({}));
+                throw new Error(error.detail || 'Не удалось сохранить. Попробуйте ещё раз.');
+            }
+            noteRevision = (await response.json()).revision;
+            showSaveIndicator();
+        }
+
         function flushAutosave() {
             clearTimeout(saveTimeout);
             if (noteSave) return noteSave;
@@ -1581,21 +1626,8 @@
             noteSave = (async () => {
                 while (noteDirty && !activeVersion) {
                     noteDirty = false;
-                    const annotation_url = document.getElementById('editor').dataset.annotationUrl || '';
-                    const html = getEditorHtmlForSave();
                     try {
-                        const response = await fetch('{{ base_path }}/api/node/save', {
-                            method: 'POST',
-                            credentials: 'same-origin',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ exp_id, node_id, html, annotation_url, revision: noteRevision }),
-                        });
-                        if (!response.ok) {
-                            const error = await response.json().catch(() => ({}));
-                            throw new Error(error.detail || 'Не удалось сохранить. Попробуйте ещё раз.');
-                        }
-                        noteRevision = (await response.json()).revision;
-                        showSaveIndicator();
+                        await saveNoteHtml(getEditorHtmlForSave());
                     } catch (error) {
                         noteDirty = true;
                         clearTimeout(saveTimeout);
@@ -2042,7 +2074,7 @@
                 insertCodeFromAssistant(data.insert_code);
                 changed = true;
             }
-            if (changed) autoSave();
+            if (changed) { enableReagentEditing(); autoSave(); }
             return changed;
         }
 
@@ -2838,10 +2870,10 @@
         function getEditorHtmlForSave() {
             const editor = document.getElementById('editor');
             if (!editor) return '';
-            if (!editor.querySelector('.code-cell')) return editor.innerHTML;
+            if (!editor.querySelector('.code-cell, .reagent-edit')) return editor.innerHTML;
             const clone = editor.cloneNode(true);
             clone.querySelectorAll('.code-hl, .run-time.is-running').forEach(el => el.remove());
-            clone.querySelectorAll('.cell-file-select, .insert-result-btn').forEach(el => el.remove());
+            clone.querySelectorAll('.cell-file-select, .insert-result-btn, .reagent-edit').forEach(el => el.remove());
             clone.querySelectorAll('.code-editor').forEach(area => { area.textContent = area.value || ''; });
             clone.querySelectorAll('.run-btn[disabled]').forEach(el => el.removeAttribute('disabled'));
             return clone.innerHTML;
@@ -3159,62 +3191,166 @@
             if (saved) showSttToast('Результат добавлен и сохранён в заметке');
         }
 
-        let reagentPickerItems = [];
-        async function openReagentPicker() {
-            const dialog = document.getElementById('reagentPicker');
-            const search = document.getElementById('reagentSearch');
-            const list = document.getElementById('reagentChoices');
-            const status = document.getElementById('reagentPickerStatus');
-            list.replaceChildren();
-            reagentPickerItems = [];
-            search.value = '';
-            search.disabled = true;
-            status.textContent = 'Загрузка…';
-            dialog.showModal();
-            try {
-                const response = await fetch(`{{ base_path }}/api/reagents?user=${encodeURIComponent({{ user | tojson }})}`);
-                if (!response.ok) throw new Error('Не удалось загрузить реактивы');
-                reagentPickerItems = (await response.json()).items || [];
-                renderReagentChoices();
-            } catch (error) { status.textContent = error.message; }
-            search.disabled = false;
-            if (dialog.open) search.focus();
+        const reagentDialog = document.getElementById('reagentPicker');
+        const reagentUi = key => document.getElementById('reagent' + key);
+        let reagentPickerItems = [], selectedReagent = null, editingReagent = null;
+
+        function enableReagentEditing() {
+            const editor = getNoteEditor();
+            if (!reagentDialog || activeVersion || editor.contentEditable !== 'true') return;
+            for (const tag of editor.querySelectorAll('span[data-reagent-id]')) {
+                if (tag.querySelector('.reagent-edit')) continue;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'tool-btn reagent-edit';
+                button.textContent = tag.dataset.reagentAmount ? 'Изменить расход' : 'Указать расход';
+                tag.append(button);
+            }
         }
+
+        getNoteEditor().addEventListener('click', event => {
+            const tag = event.target.closest('.reagent-edit')?.closest('span[data-reagent-id]');
+            if (tag) openReagentPicker(tag);
+        });
+
+        function reagentError(message = '') {
+            reagentUi('Error').textContent = message;
+            reagentUi('Error').hidden = !message;
+        }
+
+        function showReagentList() {
+            selectedReagent = null;
+            reagentError();
+            reagentUi('PickerTitle').textContent = 'Добавить реактив';
+            reagentUi('List').hidden = false;
+            for (const key of ['Form', 'Save', 'Back']) reagentUi(key).hidden = true;
+            reagentUi('Search').focus();
+        }
+
+        async function openReagentPicker(tag = null) {
+            if (!reagentDialog || activeVersion || reagentDialog.open) return;
+            if (!await flushAutosave()) return;
+            editingReagent = tag;
+            reagentPickerItems = [];
+            reagentUi('Search').value = '';
+            reagentUi('Choices').replaceChildren();
+            reagentUi('PickerStatus').textContent = 'Загрузка…';
+            showReagentList();
+            reagentUi('List').hidden = Boolean(tag);
+            if (tag) reagentUi('PickerTitle').textContent = 'Расход реактива';
+            reagentDialog.showModal();
+            const controller = new AbortController();
+            reagentDialog.addEventListener('close', () => controller.abort(), {once: true});
+            try {
+                const response = await fetch(`{{ base_path }}/api/reagents?user=${encodeURIComponent({{ user | tojson }})}`,
+                    {cache: 'no-store', signal: controller.signal});
+                if (!response.ok) throw new Error();
+                reagentPickerItems = (await response.json()).items || [];
+                if (!tag) return renderReagentChoices();
+                const item = reagentPickerItems.find(row => row.id === tag.dataset.reagentId);
+                if (!item) return reagentError('Реактив удалён или недоступен.');
+                selectReagent(item);
+            } catch (e) {
+                if (controller.signal.aborted) return;
+                reagentUi('PickerStatus').textContent = '';
+                reagentError('Не удалось загрузить реактивы. Откройте список ещё раз.');
+            }
+        }
+
         function renderReagentChoices() {
-            const list = document.getElementById('reagentChoices');
-            const query = document.getElementById('reagentSearch').value.trim().toLocaleLowerCase('ru');
+            const list = reagentUi('Choices');
+            const query = reagentUi('Search').value.trim().toLocaleLowerCase('ru');
             list.replaceChildren();
             const items = reagentPickerItems.filter(item => (item.name || '').toLocaleLowerCase('ru').includes(query));
             for (const item of items) {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'tool-btn reagent-choice';
-                button.textContent = `${item.name || 'Без названия'} · ${item.supplier || 'Поставщик не указан'}`;
-                button.addEventListener('click', () => insertReagentSnapshot(item));
+                button.textContent = `${item.name || 'Без названия'} · ${item.supplier || 'Поставщик не указан'} · ${item.amount} ${item.unit}`;
+                button.addEventListener('click', () => selectReagent(item));
                 list.appendChild(button);
             }
-            document.getElementById('reagentPickerStatus').textContent = items.length ? '' :
+            reagentUi('PickerStatus').textContent = items.length ? '' :
                 (query ? 'Ничего не найдено.' : 'В реестре пока нет реактивов.');
         }
-        document.getElementById('reagentSearch')?.addEventListener('input', renderReagentChoices);
-        async function insertReagentSnapshot(item) {
-            if (activeVersion) return;
+
+        function selectReagent(item) {
+            selectedReagent = item;
+            const old = editingReagent?.dataset;
+            const unit = (item.unit || '').trim();
+            const previous = old?.reagentAmount?.replace('.', ',') || '';
+            reagentUi('List').hidden = true;
+            reagentUi('Form').hidden = reagentUi('Save').hidden = false;
+            reagentUi('Back').hidden = Boolean(old);
+            reagentUi('Label').textContent = [old?.reagentName ?? item.name, old?.reagentSupplier ?? item.supplier].filter(Boolean).join(' · ');
+            reagentUi('Stock').textContent = `На складе ${item.amount} ${unit}`;
+            reagentUi('Unit').textContent = unit ? `(${unit})` : '';
+            reagentUi('Hint').textContent = previous
+                ? `Уже учтено ${previous} ${old.reagentUnit}. Введите новый общий расход. Очистите поле, чтобы вернуть списанное количество на склад.`
+                : 'Оставьте поле пустым, чтобы добавить реактив без изменения остатка.';
+            reagentUi('Amount').value = previous;
+            reagentUi('Amount').focus();
+            reagentUi('Amount').select();
+        }
+
+        reagentUi('Search')?.addEventListener('input', renderReagentChoices);
+        reagentUi('Back')?.addEventListener('click', showReagentList);
+        reagentUi('Cancel')?.addEventListener('click', () => reagentDialog.close());
+        reagentDialog?.addEventListener('cancel', e => { if (reagentUi('Save').disabled) e.preventDefault(); });
+        reagentUi('Form')?.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (activeVersion || !selectedReagent || reagentUi('Save').disabled) return;
+            const item = selectedReagent;
+            const raw = reagentUi('Amount').value.trim().replace(',', '.');
+            if (raw && !/^[0-9]{1,24}(?:\.[0-9]{1,12})?$/.test(raw)) {
+                return reagentError('Введите неотрицательное число, например 2,5.');
+            }
+            const amount = Number(raw) ? raw.replace(/^0+(?=\d)/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : '';
+            const unit = (item.unit || '').trim();
+            if (amount && !unit) return reagentError('Укажите единицу измерения в справочнике.');
+            const editor = getNoteEditor();
             const span = document.createElement('span');
-            span.dataset.reagentId = String(item.id);
-            span.dataset.reagentName = String(item.name || '');
-            span.dataset.reagentSupplier = String(item.supplier || '');
+            const old = editingReagent?.dataset;
+            span.dataset.reagentId = item.id;
+            span.dataset.reagentName = old?.reagentName ?? item.name ?? '';
+            span.dataset.reagentSupplier = old?.reagentSupplier ?? item.supplier ?? '';
             span.contentEditable = 'false';
             const link = document.createElement('a');
             link.href = `{{ base_path }}/inventory/reagent/${encodeURIComponent(item.id)}`;
-            link.textContent = item.name || 'Без названия';
-            span.append('Реактив: ', link, ` · поставщик: ${item.supplier || 'не указан'}`);
-            const p = document.createElement('p');
-            p.append(span);
-            getNoteEditor().appendChild(p);
-            document.getElementById('reagentPicker').close();
-            autoSave();
-            if (await flushAutosave()) showSttToast('Реактив добавлен и сохранён в заметке');
-        }
+            link.textContent = span.dataset.reagentName || 'Без названия';
+            span.append('Реактив: ', link, ` · поставщик: ${span.dataset.reagentSupplier || 'не указан'}`);
+            if (amount) {
+                span.dataset.reagentAmount = amount;
+                span.dataset.reagentUnit = unit;
+                span.append(` · расход: ${amount.replace('.', ',')} ${unit}`);
+            }
+            reagentError();
+            const controls = reagentDialog.querySelectorAll('input,button');
+            controls.forEach(el => el.disabled = true);
+            try {
+                if (!await flushAutosave()) return reagentError('Сначала сохраните изменения в заметке.');
+                if (editingReagent && !editor.contains(editingReagent)) return reagentError('Запись изменилась. Откройте её заново.');
+                const paragraph = document.createElement('p');
+                if (editingReagent) editingReagent.replaceWith(span);
+                else { paragraph.append(span); editor.append(paragraph); }
+                // Keep the old DOM node until the transaction succeeds. A rejected
+                // draft must never be retried by the next unrelated autosave.
+                noteSave = saveNoteHtml(getEditorHtmlForSave()).then(() => true).finally(() => { noteSave = null; });
+                await noteSave;
+                enableReagentEditing();
+                updateEditorEmptyState();
+                reagentDialog.close();
+                showSttToast('Реактив сохранён в заметке');
+            } catch (error) {
+                if (editingReagent) span.replaceWith(editingReagent);
+                else span.parentElement?.remove();
+                reagentError(error.message || 'Не удалось сохранить расход.');
+                reagentUi('Amount').value = old?.reagentAmount?.replace('.', ',') || '';
+            } finally {
+                controls.forEach(el => el.disabled = false);
+                if (noteDirty && !noteSave) autoSave();
+            }
+        });
 
         function escapeHtml(s) {
             return String(s)
@@ -3389,6 +3525,7 @@
             }
             savedEditorRange = null;
             upgradeLegacyCodeCells();
+            enableReagentEditing();
             document.querySelectorAll('#noteInsertTools button, #noteInsertTools input').forEach(control => {
                 control.disabled = Boolean(version);
             });
@@ -3478,6 +3615,7 @@
 
         document.addEventListener('DOMContentLoaded', () => {
             upgradeLegacyCodeCells();
+            enableReagentEditing();
             initAssistantMarkdown();
             ensureEditableTail();
             updateEditorEmptyState();

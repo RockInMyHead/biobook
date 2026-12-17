@@ -1,0 +1,43 @@
+<section id="usage-history" class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="usage-heading">
+    <h2 id="usage-heading" class="font-heading text-xl">История расхода</h2>
+    {% if operations.entries %}
+    <p class="usage-meta">Сначала новые операции · Время по Москве</p>
+    <ol>
+        {% for entry in operations.entries %}
+        {% set event = entry.event %}
+        {% set debit = event.stock_change.startswith('-') %}
+        <li class="usage-entry">
+            <div class="usage-meta usage-by">
+                <time datetime="{{ event.changed_at }}">{{ entry.when }}</time>
+                <span>{{ event.actor_name }}{% if event.actor_name != event.actor %} ({{ event.actor }}){% endif %}</span>
+            </div>
+            <div class="usage-line">
+                <div>
+                    <strong class="usage-change{% if not debit %} usage-return{% endif %}">
+                        {{ 'Списано' if debit else 'Возвращено' }} {{ event.stock_change.lstrip('-')|replace('.', ',') }} {{ event.unit }}
+                    </strong>
+                    {% if event.used_before != '0' %}
+                    <p class="usage-meta">Расход на этапе изменён с {{ event.used_before|replace('.', ',') }} до {{ event.used_after|replace('.', ',') }} {{ event.unit }}</p>
+                    {% endif %}
+                    {% if event.restored %}<p class="usage-meta">Восстановление версии</p>{% endif %}
+                </div>
+                <div class="usage-balance">Остаток после операции <strong>{{ event.stock_after|replace('.', ',') }} {{ event.unit }}</strong></div>
+            </div>
+            <p class="usage-source">{{ event.experiment_name }} <span aria-hidden="true">›</span>
+                {% if entry.stage_url %}<a href="{{ entry.stage_url }}">{{ event.stage_name }}</a>
+                {% else %}{{ event.stage_name }} <span class="usage-meta">(этап недоступен)</span>{% endif %}
+            </p>
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <p class="usage-meta">{{ 'На этой странице операций нет.' if operations.page > 1 else 'Здесь появятся списания и возвраты при сохранении расхода на этапе эксперимента.' }}</p>
+    {% endif %}
+    {% if operations.more or operations.page > 1 %}
+    <nav class="usage-pages" aria-label="Страницы истории расхода">
+        {% if operations.page > 1 %}<a href="?history_page={{ operations.page - 1 }}#usage-history">← Новее</a>{% endif %}
+        <span>Страница {{ operations.page }}</span>
+        {% if operations.more %}<a href="?history_page={{ operations.page + 1 }}#usage-history">Ранее →</a>{% endif %}
+    </nav>
+    {% endif %}
+</section>

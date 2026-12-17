@@ -465,6 +465,7 @@
             <h2 class="text-2xl font-heading font-bold mb-2" id="viewBkTitle">Все бронирования</h2>
             <p class="text-sm" style="color: var(--text-muted);" id="viewBkOwner"></p>
         </div>
+        <p id="bookingError" role="alert" class="mb-3 text-sm text-red-500" hidden></p>
         <div id="viewBkList" class="space-y-2 max-h-[50vh] overflow-y-auto overflow-x-hidden pr-1">
             <p class="text-sm text-center py-6" style="color: var(--text-muted);">Загрузка...</p>
         </div>
@@ -578,6 +579,7 @@
 
     async function viewBookings(equipId, equipName, ownerId) {
         currentViewEquipId = equipId;
+        document.getElementById('bookingError').hidden = true;
         document.getElementById('viewBkTitle').textContent = equipName + ' - все бронирования';
         document.getElementById('viewBkOwner').textContent = 'Владелец: ' + ownerId;
         document.getElementById('viewBkList').innerHTML = '<p class="text-sm text-center py-6" style="color: var(--text-muted);">Загрузка...</p>';
@@ -587,7 +589,8 @@
             // Fetch bookings from server
             const resp = await fetch(`${BASE_PATH}/api/equipment/bookings?id=${equipId}`);
             const data = await resp.json();
-            renderAllBookings(data.bookings || [], ownerId);
+            if (!resp.ok || !Array.isArray(data.bookings)) throw new Error();
+            if (currentViewEquipId === equipId) renderAllBookings(data.bookings, ownerId);
         } catch(e) {
             document.getElementById('viewBkList').innerHTML = '<p class="text-sm text-center py-6" style="color: #ef4444;">Ошибка загрузки</p>';
         }
@@ -623,20 +626,19 @@
             // Owner can approve/decline pending bookings
             if (bk.status === 'pending' && ownerId === CURRENT_USER) {
                 actions = `
-                    <button type="button" onclick="approveBooking('${bk.id}')" class="bk-btn" style="background:#22c55e;color:#fff;border:none;font-weight:700;">Подтвердить</button>
-                    <button type="button" onclick="declineBooking('${bk.id}')" class="bk-btn" style="background:transparent;border:1px solid rgba(239,68,68,.35);color:#ef4444;">Отклонить</button>
+                    <button type="button" onclick="changeBooking(this, 'approve', '${bk.id}')" class="bk-btn" style="background:#22c55e;color:#fff;border:none;font-weight:700;">Подтвердить</button>
+                    <button type="button" onclick="changeBooking(this, 'decline', '${bk.id}')" class="bk-btn" style="background:transparent;border:1px solid rgba(239,68,68,.35);color:#ef4444;">Отклонить</button>
                 `;
             }
             // User who booked can cancel
             if (bk.status === 'pending' && bk.user_id === CURRENT_USER) {
                 actions += `
-                    <button type="button" onclick="cancelBooking('${bk.id}')" class="bk-btn" style="background:transparent;border:1px solid var(--glass-border);color:var(--text-muted);">Отменить</button>
+                    <button type="button" onclick="changeBooking(this, 'cancel', '${bk.id}')" class="bk-btn" style="background:transparent;border:1px solid var(--glass-border);color:var(--text-muted);">Отменить</button>
                 `;
             }
-            // Mark completed (owner or user)
-            if (bk.status === 'approved' && (ownerId === CURRENT_USER || bk.user_id === CURRENT_USER)) {
+            if (bk.status === 'approved' && ownerId === CURRENT_USER) {
                 actions += `
-                    <button type="button" onclick="completeBooking('${bk.id}')" class="bk-btn" style="background:rgba(100,206,251,.1);border:1px solid rgba(100,206,251,.35);color:#64CEFB;">Завершить</button>
+                    <button type="button" onclick="changeBooking(this, 'complete', '${bk.id}')" class="bk-btn" style="background:rgba(100,206,251,.1);border:1px solid rgba(100,206,251,.35);color:#64CEFB;">Завершить бронь</button>
                 `;
             }
 
@@ -663,39 +665,33 @@
         if (m) m.addEventListener('click', function(e) { if (e.target === this) closeViewBookings(); });
     })();
 
-    // We need inline booking fetching because the template only has initial data
-    // Add the API endpoint inline
-    // (the backend already has all bookings, but we'll fetch from a new mini endpoint)
-
-    // ── Booking actions ──
-    async function approveBooking(id) {
-        await fetch(`${BASE_PATH}/api/equipment/booking/approve`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id })
-        });
-        location.reload();
-    }
-    async function declineBooking(id) {
-        await fetch(`${BASE_PATH}/api/equipment/booking/decline`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id })
-        });
-        location.reload();
-    }
-    async function completeBooking(id) {
-        await fetch(`${BASE_PATH}/api/equipment/booking/complete`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id })
-        });
-        location.reload();
-    }
-    async function cancelBooking(id) {
-        if (!confirm('Отменить бронирование?')) return;
-        await fetch(`${BASE_PATH}/api/equipment/booking/cancel`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id, user_id: CURRENT_USER })
-        });
-        location.reload();
+    async function changeBooking(button, action, id) {
+        if (action === 'cancel' && !confirm('Отменить бронирование?')) return;
+        const error = document.getElementById('bookingError');
+        const actions = button.parentElement.querySelectorAll('button');
+        const equipId = currentViewEquipId;
+        error.hidden = true;
+        actions.forEach(item => item.disabled = true);
+        try {
+            const response = await fetch(BASE_PATH + '/api/equipment/booking/' + action, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id })
+            });
+            const data = await response.json().catch(() => null);
+            if (!response.ok || !data?.ok) {
+                const message = data?.detail || data?.error;
+                throw new Error(typeof message === 'string' && message !== 'LoginRequired'
+                    ? message : 'Не удалось изменить бронь. Обновите список и повторите попытку.');
+            }
+            location.reload();
+        } catch (reason) {
+            if (currentViewEquipId !== equipId) return;
+            error.textContent = reason instanceof TypeError
+                ? 'Не удалось связаться с сервером. Проверьте соединение и повторите попытку.'
+                : reason.message;
+            error.hidden = false;
+            actions.forEach(item => item.disabled = false);
+        }
     }
 
     // ── Filter equipment by owner ──

@@ -279,10 +279,188 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(404, self.request("member").get(link).status_code)
         self.assertEqual(401, self.request().get(link).status_code)
 
+    def test_note_reagent_usage_is_atomic_and_reversible(self):
+        owner = self.request("owner")
+        exp, node, stage = self.experiment(owner)
+        params = dict(exp_id=exp, node_id=node)
+        registry = self.prefix + "/api/reagents"
+        rid, second = [owner.post(registry, json=dict(name=name, amount="100", unit="мл",
+                        supplier="Фабрика")).json()["id"] for name in ("Раствор QA", "Второй QA")]
+
+        def tag(amount="", key=rid, unit="мл"):
+            return (f'<span data-reagent-id="{key}" data-reagent-amount="{amount}" '
+                    f'data-reagent-unit="{unit}"></span>')
+
+        def save(revision, html, status=200):
+            result = owner.post(self.prefix + "/api/node/save", json=dict(params, revision=revision, html=html))
+            self.assertEqual(status, result.status_code, result.text)
+            return result.json()
+
+        def check(revision, stock):
+            with self.m.SessionLocal() as db:
+                note = db.query(self.m.NodeNotesDB).filter_by(**params).one()
+                self.assertEqual(revision, note.revision)
+                self.assertEqual(stock, db.get(self.m.ReagentDB, rid).amount)
+                self.assertEqual("100", db.get(self.m.ReagentDB, second).amount)
+                count = db.query(self.m.NodeVersionDB).filter_by(**params).count()
+                return note.notes_html, count
+
+        save(0, tag())
+        check(1, "100")
+        version = save(1, tag("20"))["version_id"]
+        saved, _ = check(2, "80")
+        save(2, saved)
+        check(3, "80")
+        save(3, tag("25"))
+        previous = check(4, "75")
+        self.assertIn("расход: 25 мл", owner.get(stage).text)
+        error = save(4, tag("110") + tag("3", second), 422)
+        self.assertIn("75 мл", error["detail"])
+        self.assertIn("85 мл", error["detail"])
+        for bad in ("-10", "NaN", "1e2", "1.5.0"):
+            save(4, tag(bad), 422)
+        save(4, tag("26", unit="л"), 422)
+        save(3, tag("5"), 409)
+        self.assertEqual(previous, check(4, "75"))
+        report = owner.get(self.prefix + f"/api/experiment/{exp}/report?format=docx&template=lab")
+        doc = Document(io.BytesIO(report.content))
+        self.assertIn("расход: 25 мл", "\n".join(p.text for p in doc.paragraphs))
+        restore = owner.post(self.prefix + "/api/node/version/rollback",
+                             json={"version_id": version, "revision": 4})
+        self.assertEqual(200, restore.status_code)
+        check(5, "80")
+        save(5, tag("0,1") + tag("0.2"))
+        check(6, "99.7")
+        save(6, tag())
+        check(7, "100")
+        save(7, tag("100"))
+        check(8, "0")
+        save(8, "<p>Исправлено</p>")
+        check(9, "100")
+
+        with self.m.SessionLocal() as db:
+            usage = self.m.ReagentUsageDB
+            self.assertEqual(0, db.query(usage).filter_by(reagent_id=second).count())
+            events = db.query(usage).filter_by(reagent_id=rid).order_by(usage.id).all()
+            self.assertEqual([(2, "0", "20", "-20", "80"), (4, "20", "25", "-5", "75"),
+                              (5, "25", "20", "5", "80"), (6, "20", "0.3", "19.7", "99.7"),
+                              (7, "0.3", "0", "0.3", "100"), (8, "0", "100", "-100", "0"),
+                              (9, "100", "0", "100", "100")],
+                             [(e.revision, e.used_before, e.used_after, e.stock_change, e.stock_after)
+                              for e in events])
+            self.assertEqual([5], [e.revision for e in events if e.restored])
+        page = owner.get(self.prefix + "/inventory/reagent/" + rid).text
+        self.assertIn("Возвращено 19,7 мл", page)
+        self.assertIn("Восстановление версии", page)
+
+    def test_usage_history_has_snapshots_and_is_private(self):
+        from bs4 import BeautifulSoup
+        owner = self.request("owner")
+        result = owner.post(self.prefix + "/create_experiment", data={"user": "owner", "name": "Проверка раствора",
+                            "description": "Control", "template": "lab"}, follow_redirects=False)
+        exp = urlsplit(result.headers["location"]).path.split("/")[-3]
+        stage = f"{self.prefix}/experiment/owner/{exp}/node/results"
+        self.assertEqual(200, owner.get(stage).status_code)
+        api = self.prefix + "/api/reagents"
+        rid = owner.post(api, json=dict(name="Раствор", amount="100", unit="мл")).json()["id"]
+        card = self.prefix + "/inventory/reagent/" + rid
+        self.assertIn("Здесь появятся списания", owner.get(card).text)
+        when = datetime.datetime.fromisoformat("2026-12-16T12:34:56+03:00")
+        def save(revision, amount):
+            tag = f'<span data-reagent-id="{rid}" data-reagent-amount="{amount}" data-reagent-unit="мл"></span>'
+            with mock.patch.object(self.m, "_operation_timestamp", return_value=when):
+                response = owner.post(self.prefix + "/api/node/save", json=dict(exp_id=exp, node_id="results",
+                                      html=tag, revision=revision, actor="fake", changed_at="fake"))
+                self.assertEqual(200, response.status_code, response.text)
+        save(0, "20")
+        save(1, "25")
+        save(2, "25")
+        with self.m.SessionLocal.begin() as db:
+            project = db.get(self.m.ExperimentDB, exp)
+            project.name = "Другое название"
+            project.levels = [[dict(id="results", title="Переименованный этап")]]
+        page = BeautifulSoup(owner.get(card).text, "html.parser")
+        change, first = page.select("#usage-history li")
+        self.assertEqual(stage, change.find("a")["href"])
+        self.assertEqual(when.isoformat(), first.find("time")["datetime"])
+        self.assertIn("Списано 20 мл", first.text)
+        self.assertIn("80 мл", first.text)
+        for word in ("Проверка раствора", "4. Результаты", "owner", "16.12.2026 12:34:56",
+                     "Списано 5 мл", "изменён с 20 до 25 мл", "75 мл"):
+            self.assertIn(word, change.text)
+        self.assertNotIn("fake", change.text)
+        for reader in [self.request(), self.request("observer")]:
+            text = reader.get(card, params={"user": "owner"}).text
+            self.assertNotIn("Проверка раствора", text)
+            self.assertNotIn("История расхода", text)
+        for revision in range(3, 12):
+            save(revision, str(25 + revision))
+        page = BeautifulSoup(owner.get(card).text, "html.parser")
+        self.assertEqual(10, len(page.select("#usage-history li")))
+        self.assertIn("history_page=2", page.select_one(".usage-pages a")["href"])
+        with self.m.SessionLocal.begin() as db:
+            self.m._delete_experiment_rows(db, db.get(self.m.ExperimentDB, exp))
+        old = BeautifulSoup(owner.get(card + "?history_page=2").text, "html.parser")
+        entry, = old.select("#usage-history li")
+        self.assertIn("Проверка раствора", entry.text)
+        self.assertIn("80 мл", entry.text)
+        self.assertIsNone(entry.find("a"))
+        self.assertEqual(200, owner.delete(api + "/" + rid).status_code)
+        with self.m.SessionLocal() as db:
+            self.assertEqual(0, db.query(self.m.ReagentUsageDB).filter_by(reagent_id=rid).count())
+
+    def test_reagent_registry_edit_after_note_use(self):
+        owner = self.request("owner")
+        exp, node, _ = self.experiment(owner)
+        url = self.prefix + "/api/reagents"
+        rid = owner.post(url, json=dict(name="Тест склада", unit="мл", amount="100")).json()["id"]
+        item = url + "/" + rid
+        html = f'<span data-reagent-id="{rid}" data-reagent-amount="20" data-reagent-unit="мл"></span>'
+        note = dict(exp_id=exp, node_id=node, revision=0, html=html)
+        self.assertEqual(200, owner.post(self.prefix + "/api/node/save", json=note).status_code)
+        self.assertEqual(200, owner.put(item, json={"supplier": "Новая запись"}).status_code)
+        edit = dict(expected_amount="100", expected_unit="мл", amount="120")
+        conflict = owner.put(item, json=edit)
+        self.assertEqual(409, conflict.status_code)
+        self.assertIn("80 мл", conflict.json()["detail"])
+        with self.m.SessionLocal() as db:
+            row = db.get(self.m.ReagentDB, rid)
+            self.assertEqual(("80", "Новая запись"), (row.amount, row.supplier))
+        edit["expected_amount"] = "80"
+        self.assertEqual(200, owner.put(item, json=edit).status_code)
+
+    def test_reagent_usage_across_competing_stages(self):
+        owner = self.request("owner")
+        registry = self.prefix + "/api/reagents"
+        rid = owner.post(registry, json=dict(name="Общий QA", amount="100", unit="мл")).json()["id"]
+        result = owner.post(self.prefix + "/create_experiment", data={"user": "owner", "name": "QA parallel",
+                            "description": "Control", "template": "lab"}, follow_redirects=False)
+        exp = urlsplit(result.headers["location"]).path.split("/")[-3]
+        nodes = [stage["id"] for level in self.m.lab_report_template_levels() for stage in level][:2]
+        for node in nodes:
+            self.assertEqual(200, owner.get(f"{self.prefix}/experiment/owner/{exp}/node/{node}").status_code)
+        html = f'<span data-reagent-id="{rid}" data-reagent-amount="60" data-reagent-unit="мл"></span>'
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(owner.post, self.prefix + "/api/node/save",
+                                json=dict(exp_id=exp, node_id=node, revision=0, html=html)) for node in nodes]
+            responses = [job.result() for job in jobs]
+        self.assertEqual([200, 422], sorted(r.status_code for r in responses))
+        with self.m.SessionLocal() as db:
+            self.assertEqual("40", db.get(self.m.ReagentDB, rid).amount)
+            event = db.query(self.m.ReagentUsageDB).filter_by(reagent_id=rid).one()
+            self.assertEqual(("-60", "40"), (event.stock_change, event.stock_after))
+            notes = db.query(self.m.NodeNotesDB).filter_by(exp_id=exp).all()
+            self.assertEqual([0, 1], sorted(n.revision for n in notes))
+            self.assertEqual(1, sum(rid in n.notes_html for n in notes))
+
     def test_control_report_keeps_reagent_snapshot_and_excludes_cell_errors(self):
         owner = self.request("owner")
         member = self.request("member")
-        exp, node, stage_url = self.experiment(owner)
+        created = owner.post(self.prefix + "/create_experiment", data={"user": "owner", "name": "QA sample",
+                             "description": "Control", "template": "lab"}, follow_redirects=False)
+        exp, node = urlsplit(created.headers["location"]).path.split("/")[-3], "results"
+        stage_url = f"{self.prefix}/experiment/owner/{exp}/node/{node}"
+        self.assertEqual(200, owner.get(stage_url).status_code)
         registry = self.prefix + "/api/reagents"
         data = {"name": "Контрольный раствор DEMO-R01", "supplier": "Демо-реестр",
                 "amount": "100", "unit": "мл"}
@@ -301,9 +479,12 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(200, owner.post(save_url, json={**note, "html": html}).status_code)
         with self.m.SessionLocal() as db:
             original_note = db.query(self.m.NodeNotesDB).filter_by(exp_id=exp, node_id=node).one().notes_html
-        self.assertEqual(200, owner.put(f"{registry}/{reagent_id}", json={"name": "Новое название"}).status_code)
+        changes = {"name": "Новое название", "supplier": "Новый поставщик"}
+        self.assertEqual(200, owner.put(f"{registry}/{reagent_id}", json=changes).status_code)
         self.assertEqual(200, owner.post(save_url, json={**note, "html": original_note, "revision": 1}).status_code)
-        self.assertIn(data["name"], owner.get(stage_url).text)
+        stage = owner.get(stage_url).text
+        self.assertIn(data["name"], stage)
+        self.assertIn(data["supplier"], stage)
         item = next(item for item in owner.get(registry, params={"user": "owner"}).json()["items"]
                     if item["id"] == reagent_id)
         self.assertEqual(("100", "мл"), (item["amount"], item["unit"]))
@@ -314,10 +495,42 @@ class AuditRegressions(unittest.TestCase):
         for expected in ("control.csv", "DEMO-01", "9,80; 10,00; 10,20", "Число повторов: 3",
                          "10,00 мг/л", "0,20 мг/л", data["name"], data["supplier"]):
             self.assertIn(expected, content)
-        for unexpected in ("Неверный снимок", "Новое название", "Ошибка в строке 3"):
+        for unexpected in ("Неверный снимок", *changes.values(), "Ошибка в строке 3"):
             self.assertNotIn(unexpected, content)
         self.assertIn(self.m._inventory_target("reagent", reagent_id),
                       {rel.target_ref for rel in document.part.rels.values() if rel.is_external})
+        stage_doc = owner.get(self.prefix + "/api/node/export_docx", params={"exp_id": exp, "node_id": node})
+        doc = Document(io.BytesIO(stage_doc.content))
+        text = "\n".join("".join(p._p.xpath(".//w:t/text()")) for p in doc.paragraphs)
+        for expected in [data["name"], data["supplier"]]:
+            self.assertIn(expected, text)
+        for unexpected in changes.values():
+            self.assertNotIn(unexpected, text)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS demo runtime")
+    def test_wasi_csv_execution_isolated_between_selections(self):
+        owner = self.request("owner")
+        exp, _, _ = self.experiment(owner)
+        url = self.prefix + "/api/kernel/execute"
+        marker = Path(self.temp.name) / "host-marker"
+        marker.write_text("test data")
+        with mock.patch.object(self.m, "_DEMO_WASI", True):
+            for name, csv_data, total in [("first.csv", b"x\n1\n2\n", 3), ("second.csv", b"x\n10\n20\n", 30)]:
+                file_id = owner.post(self.prefix + f"/api/experiment/{exp}/files/upload",
+                                     files={"file": (name, csv_data, "text/csv")}).json()["file_id"]
+                code = ("import csv, os\n"
+                        f"assert not os.path.exists({str(marker)!r})\n"
+                        "assert os.environ['CSV_PATH'] == CSV_PATH\n"
+                        "print(CSV_FILENAME, sum(int(r['x']) for r in csv.DictReader(open(CSV_PATH))))")
+                result = owner.post(url, json={"exp_id": exp, "code": code, "file_id": file_id}).json()
+                self.assertFalse(result["error"], result["output"])
+                self.assertEqual(f"{name} {total}", result["output"].strip())
+            output = owner.post(url, json={"exp_id": exp, "code": "import os; print(CSV_PATH, os.path.exists('/input.csv'))"}).json()
+            self.assertEqual("None False", output["output"].strip())
+            result = owner.post(url, json={"exp_id": exp, "file_id": file_id,
+                                           "code": "open(CSV_PATH, 'w').write('not allowed')"}).json()
+            self.assertTrue(result["error"])
+            self.assertIn("Error", result["output"])
 
     def test_kernel_accepts_csv_from_current_experiment_only(self):
         owner = self.request("owner")
@@ -346,6 +559,97 @@ class AuditRegressions(unittest.TestCase):
             self.assertEqual(200, owner.post(endpoint, json=body).status_code)
             self.assertIsNone(runner.call_args.args[2]["CSV_PATH"])
             self.assertIsNone(runner.call_args.args[3])
+
+    def test_column_time_sums_repeated_visits_and_matches_filtered_csv(self):
+        from bs4 import BeautifulSoup
+
+        owner, member = self.request("owner"), self.request("member")
+        project = "report-intervals"
+        api = f"{self.prefix}/api/projects/{project}"
+        self.addCleanup(owner.delete, api)
+        with self.m.SessionLocal.begin() as db:
+            db.add(self.m.ProjectDB(id=project, user_id="owner", name="Периоды"))
+            db.add(self.m.ProjectMemberDB(project_id=project, username="member"))
+            db.add_all([
+                self.m.ProjectTaskDB(id="time-one", project_id=project, assignee="member",
+                                     title="Пробы, серия 1", status="Завершено", created_at="2025-12-09T16:00:00"),
+                self.m.ProjectTaskDB(id="time-two", project_id=project, assignee="",
+                                     title="Сверка", status="На паузе", created_at="2025-12-10T09:00:00"),
+            ])
+            db.flush()
+            db.add(self.m.JiraTaskLinkDB(project_id=project, task_id="time-one", issue_key="LAB-41"))
+            # On 10 December in Moscow, review lasts from 03:00 to 05:00.
+            # The final move to Done is at exactly midnight the following day.
+            for task_id, utc, previous, current in [
+                ("time-one", "2025-12-09T16:00:00", None, "В работе"),
+                ("time-one", "2025-12-10T00:00:00", "В работе", "Проверка"),
+                ("time-one", "2025-12-10T02:00:00", "Проверка", "В работе"),
+                ("time-one", "2025-12-10T21:00:00", "В работе", "Выполнено"),
+                ("time-two", "2025-12-10T09:00:00", None, "На паузе"),
+            ]:
+                db.add(self.m.ProjectTaskTransitionDB(
+                    project_id=project, task_id=task_id, from_column=previous, to_column=current,
+                    actor="owner", source="board" if previous else "jira_file", changed_at=utc + ".000000+00:00",
+                ))
+
+        report = api + "/column-time"
+        period = {"start": "2025-12-10", "end": "2025-12-10"}
+
+        def seconds(params):
+            page = member.get(report, params=params)
+            self.assertEqual(200, page.status_code, page.text)
+            rows = BeautifulSoup(page.text, "html.parser").select("#columnReportRows tr[data-task-id]")
+            return {row["data-task-id"]: {td["data-column"]: float(td["data-seconds"])
+                                         for td in row.select("td[data-column]")} for row in rows}
+
+        assigned = {**period, "assignee": "member"}
+        expected = {"Список задач": 0, "В работе": 79200, "На паузе": 0, "Проверка": 7200, "Выполнено": 0}
+        self.assertEqual({"time-one": expected}, seconds(assigned))
+        self.assertEqual({}, seconds({**period, "assignee": "owner"}))
+        self.assertEqual(43200, seconds(period)["time-two"]["На паузе"])
+        cutoff = {**period, "unassigned": "true", "as_of": "2025-12-10T10:30:00+00:00"}
+        self.assertEqual({"time-two": {key: 5400 if key == "На паузе" else 0 for key in expected}}, seconds(cutoff))
+
+        for params, title, total in ((assigned, "Пробы, серия 1", 86400), (cutoff, "Сверка", 5400)):
+            response = member.get(report + ".csv", params=params)
+            self.assertEqual(200, response.status_code)
+            self.assertTrue(response.content.startswith(b"\xef\xbb\xbf"))
+            row, = csv.DictReader(io.StringIO(response.content.decode("utf-8-sig")))
+            self.assertEqual(title, row["Задача"])
+            self.assertEqual(total, float(row["Итого (с)"]))
+            if params == assigned:
+                self.assertEqual(("LAB-41", "member"), (row["Ключ Jira"], row["Исполнитель"]))
+                self.assertEqual(expected, {key: float(row[key + " (с)"]) for key in expected})
+            else:
+                self.assertEqual(5400, float(row["На паузе (с)"]))
+
+        # A card with no recorded transitions must not look like a measured zero.
+        with self.m.SessionLocal.begin() as db:
+            db.add(self.m.ProjectTaskDB(id="time-old", project_id=project, title="Архив",
+                                       status="Открыто", created_at="2025-11-01T10:00:00"))
+        period = {"start": "2025-12-11", "end": "2025-12-11"}
+        html = BeautifulSoup(member.get(report, params=period).text, "html.parser")
+        self.assertIn("Нет данных", html.select_one('[data-task-id="time-old"]').get_text())
+        response = member.get(report + ".csv", params=period)
+        exported = {r["Задача"]: r for r in csv.DictReader(io.StringIO(response.content.decode("utf-8-sig")))}
+        for key in [*expected, "Итого"]:
+            self.assertEqual("", exported["Архив"][key + " (с)"])
+        self.assertEqual("86400", exported["Сверка"]["На паузе (с)"])
+        self.assertEqual("0", exported["Сверка"]["Проверка (с)"])
+        self.assertEqual("86400", exported["Пробы, серия 1"]["Выполнено (с)"])
+
+    def test_column_time_requires_project_access_and_valid_dates(self):
+        owner, outsider, anonymous = self.request("owner"), self.request("observer"), self.request()
+        project = owner.post(self.prefix + "/api/projects", json={"name": "Private report"}).json()["id"]
+        api = f"{self.prefix}/api/projects/{project}"
+        self.addCleanup(owner.delete, api)
+        for suffix in ("/column-time", "/column-time.csv"):
+            url = api + suffix
+            valid = {"start": "2025-12-10", "end": "2025-12-11"}
+            self.assertEqual(401, anonymous.get(url, params=valid).status_code)
+            self.assertEqual(404, outsider.get(url, params=valid).status_code)
+            for start in ("2025-12-12", "2025-02-29"):
+                self.assertEqual(422, owner.get(url, params={**valid, "start": start}).status_code)
 
     def test_team_workload_reports_authorized_tasks_and_updates_on_edit(self):
         from datetime import datetime, timedelta
@@ -648,6 +952,47 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(200, valid.status_code)
         self.assertEqual(404, member.delete(url).status_code)
 
+    def test_project_board_persists_member_moves_and_preserves_jira_card(self):
+        from bs4 import BeautifulSoup
+
+        owner, member, outsider = (self.request(name) for name in ("owner", "member", "observer"))
+        project = owner.post(self.prefix + "/api/projects", json={"name": "Board fixture"}).json()["id"]
+        api = self.prefix + "/api/projects/" + project
+        self.addCleanup(owner.delete, api)
+        self.assertEqual(200, owner.post(api + "/members", json={"username": "member"}).status_code)
+        fields = {"title": "Сравнить образцы", "assignee": "member", "priority": "Высокий",
+                  "description": "Серия 3", "start_date": "2027-03-09", "end_date": "2027-03-10"}
+        task = owner.post(api + "/tasks", json=fields).json()["id"]
+        task_url = api + "/tasks/" + task
+        with self.m.SessionLocal.begin() as db:
+            db.add(self.m.JiraTaskLinkDB(task_id=task, project_id=project, issue_key="LAB-123"))
+
+        columns = {"Открыто": "Список задач", "В работе": "В работе", "На паузе": "На паузе",
+                   "На проверке": "Проверка", "Завершено": "Выполнено"}
+        for status in ("В работе", "На паузе", "На проверке", "Завершено", "Открыто"):
+            with self.subTest(status=status):
+                self.assertEqual(200, member.put(task_url, json={"status": status}).status_code)
+                page = owner.get(self.prefix + "/projects", params={"user": "owner", "project": project})
+                self.assertEqual(200, page.status_code)
+                board = BeautifulSoup(page.text, "html.parser")
+                headings = [h.get_text(strip=True) for h in board.select(".kanban-col h3")]
+                self.assertEqual(list(columns.values()), headings)
+                self.assertIn("Только мои задачи", board.get_text())
+                cards = board.select(f'.task-card[data-task-id="{task}"]')
+                self.assertEqual(1, len(cards))
+                card = cards[0]
+                column = card.find_parent(class_="kanban-col")
+                self.assertEqual(columns[status], column.h3.get_text(strip=True))
+                self.assertEqual("member", card["data-assignee"])
+                for text in ("LAB-123", fields["title"], "member"):
+                    self.assertIn(text, card.get_text())
+
+        self.assertEqual(422, member.put(task_url, json={"status": "Несуществующий"}).status_code)
+        self.assertEqual(404, outsider.put(task_url, json={"status": "На паузе"}).status_code)
+        saved = owner.get(api).json()["tasks"][0]
+        self.assertEqual("Открыто", saved["status"])
+        self.assertEqual(fields, {key: saved[key] for key in fields})
+
     def test_booking_overlap_and_identity(self):
         owner = self.request("owner")
         base = self.prefix + "/api/equipment"
@@ -683,6 +1028,14 @@ class AuditRegressions(unittest.TestCase):
 
         self.addCleanup(reset_friendship)
         item = owner.post(self.prefix + "/api/equipment/add", json={"name": "Run fixture"}).json()["id"]
+        equipment = self.prefix + "/api/equipment"
+        booking = member.post(equipment + "/book", json={"equipment_id": item, "start_date": "2027-03-30",
+                                                          "end_date": "2027-03-31"}).json()
+        ref = {"id": booking["id"]}
+        self.assertEqual(200, owner.post(equipment + "/booking/approve", json=ref).status_code)
+        self.assertEqual(404, member.post(equipment + "/booking/complete", json=ref).status_code)
+        self.assertEqual(200, owner.post(equipment + "/booking/complete", json=ref).status_code)
+        self.assertEqual(409, owner.post(equipment + "/booking/complete", json=ref).status_code)
         card = self.prefix + f"/inventory/equipment/{item}"
         self.assertIn("Начать работу", member.get(card).text)
         self.assertNotIn("Начать работу", observer.get(card).text)
@@ -776,6 +1129,10 @@ class AuditRegressions(unittest.TestCase):
         self.assertEqual(404, member.get(exchange).status_code)
         content = owner.get(exchange).json()
         self.assertCountEqual([None, "FIX-1"], [row["jira_key"] for row in content["tasks"]])
+        imported = next(row["id"] for row in content["tasks"] if row["jira_key"] == "FIX-1")
+        event, = member.get(f"{api}/tasks/{imported}/history").json()["history"]
+        self.assertEqual((None, "Выполнено", "owner", "jira_api"),
+                         (event["from_column"], event["to_column"], event["actor"], event["source"]))
         self.assertEqual([900, 1800, 3600], sorted(row["seconds"] for row in content["worklogs"]))
         filtered = member.get(api + "/worklogs.csv" + query + "&author=member").text
         self.assertIn("3600,1.0000", filtered)
@@ -785,6 +1142,187 @@ class AuditRegressions(unittest.TestCase):
         row, = csv.DictReader(io.StringIO(file.decode("utf-8-sig")), delimiter=";")
         self.assertEqual(7, len(row))
         self.assertEqual(("member", "3600", "1,0000"), (row["Сотрудник"], row["Секунды"], row["Часы"]))
+
+    def test_task_history_existing_link_in_backlog_and_cleanup(self):
+        owner = self.request("owner")
+        project = owner.post(self.prefix + "/api/projects", json={"name": "Legacy tasks"}).json()["id"]
+        api = f"{self.prefix}/api/projects/{project}"
+        self.addCleanup(owner.delete, api)
+        # Simulate a linked card from before initial states were recorded.
+        task = "legacy-linked-card"
+        endpoint = api + "/tasks/" + task
+        with self.m.SessionLocal.begin() as db:
+            db.add(self.m.ProjectTaskDB(id=task, title="Original", project_id=project))
+            db.flush()
+            db.query(self.m.ProjectTaskDB).filter_by(id=task).update({"status": None})
+            db.add(self.m.JiraTaskLinkDB(task_id=task, project_id=project, issue_key="LEG-42"))
+        self.assertEqual([], owner.get(endpoint + "/history").json()["history"])
+        data = "Key,Summary,Assignee,Status\nLEG-42,Original,owner,Done\n"
+        for _ in range(2):
+            result = owner.post(api + "/jira/import", files={"file": ("sample.csv", data, "text/csv")})
+            self.assertEqual(200, result.status_code)
+        self.assertEqual(200, owner.put(endpoint, json={"status": "Выполнено", "title": "New title"}).status_code)
+        history = owner.get(endpoint + "/history").json()["history"]
+        self.assertEqual([("Список задач", "Выполнено"), (None, "Список задач")],
+                         [(row["from_column"], row["to_column"]) for row in history])
+        self.assertEqual(200, owner.delete(endpoint).status_code)
+        self.assertEqual(404, owner.get(endpoint + "/history").status_code)
+        with self.m.SessionLocal() as db:
+            self.assertFalse(db.query(self.m.ProjectTaskTransitionDB).filter_by(task_id=task).first())
+
+    def test_task_history_concurrent_moves_form_a_chain(self):
+        import threading
+        owner, member = self.request("owner"), self.request("member")
+        project = owner.post(self.prefix + "/api/projects", json={"name": "Moving tasks"}).json()["id"]
+        api = f"{self.prefix}/api/projects/{project}"
+        self.addCleanup(owner.delete, api)
+        self.assertEqual(200, owner.post(api + "/members", json={"username": "member"}).status_code)
+        task = owner.post(api + "/tasks", json={"title": "Measure"}).json()["id"]
+        endpoint = api + "/tasks/" + task
+        barrier = threading.Barrier(2)
+
+        def move(client, status):
+            barrier.wait(timeout=10)
+            return client.put(endpoint, json={"status": status}).status_code
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            writes = [pool.submit(move, owner, "На паузе"), pool.submit(move, member, "В работе")]
+            self.assertEqual([200, 200], [f.result() for f in writes])
+        last, first, created = owner.get(endpoint + "/history").json()["history"]
+        self.assertEqual((None, "Список задач", "created"),
+                         (created["from_column"], created["to_column"], created["source"]))
+        self.assertEqual("Список задач", first["from_column"])
+        self.assertEqual(first["to_column"], last["from_column"])
+        self.assertEqual({"owner": "На паузе", "member": "В работе"},
+                         {event["actor"]: event["to_column"] for event in (first, last)})
+        self.assertEqual(owner.get(api).json()["tasks"][0]["status"], last["to_column"])
+
+    def test_task_history_tracks_file_imports_and_member_moves_only_when_status_changes(self):
+        owner, member, outsider = (self.request(name) for name in ("owner", "member", "observer"))
+
+        def create_project(name):
+            project = owner.post(self.prefix + "/api/projects", json={"name": name}).json()["id"]
+            api = self.prefix + "/api/projects/" + project
+            self.addCleanup(owner.delete, api)
+            return api
+
+        api, other = create_project("History fixture"), create_project("Other project")
+        self.assertEqual(200, owner.post(api + "/members", json={"username": "member"}).status_code)
+
+        def upload(status):
+            csv_data = f"Issue key,Summary,Assignee,Status\nLAB-7,Calibration,member,{status}\n"
+            response = owner.post(api + "/jira/import", files={"file": ("tasks.csv", csv_data, "text/csv")})
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertEqual([], response.json()["errors"])
+
+        upload("To Do")
+        task, = owner.get(api).json()["tasks"]
+        path = f"/tasks/{task['id']}"
+        history = api + path + "/history"
+        initial = owner.get(history).json()["history"]
+        self.assertEqual(1, len(initial))
+        upload("To Do")
+        self.assertEqual(initial, member.get(history).json()["history"])
+        self.assertEqual(404, outsider.get(history).status_code)
+        self.assertEqual(404, owner.get(other + path + "/history").status_code)
+
+        for status in ("В работе", "Открыто", "Открыто"):
+            move = member.put(api + path, json={"status": status, "actor": "owner"})
+            self.assertEqual(200, move.status_code)
+        self.assertEqual(422, member.put(api + path, json={"status": "Invalid"}).status_code)
+        upload("Done")
+        upload("Done")
+
+        events = member.get(history).json()["history"]
+        self.assertEqual(events, owner.get(history).json()["history"])
+        self.assertEqual([
+            ("Список задач", "Выполнено", "owner", "jira_file"),
+            ("В работе", "Список задач", "member", "board"),
+            ("Список задач", "В работе", "member", "board"),
+            (None, "Список задач", "owner", "jira_file"),
+        ], [(e["from_column"], e["to_column"], e["actor"], e["source"]) for e in events])
+        self.assertEqual(4, len({e["id"] for e in events}))
+        times = [datetime.datetime.fromisoformat(e["changed_at"].replace("Z", "+00:00")) for e in events]
+        self.assertTrue(all(t.utcoffset() == datetime.timedelta(0) for t in times))
+        self.assertEqual(sorted(times, reverse=True), times)
+
+    def test_jira_file_import_updates_by_project_and_key_without_losing_local_data(self):
+        owner, member, outsider = (self.request(name) for name in ("owner", "member", "observer"))
+
+        def create_project(name):
+            project = owner.post(self.prefix + "/api/projects", json={"name": name}).json()["id"]
+            api = self.prefix + "/api/projects/" + project
+            self.addCleanup(owner.delete, api)
+            self.assertEqual(200, owner.post(api + "/members", json={"username": "member"}).status_code)
+            return api
+
+        def upload(api, file, counts):
+            response = owner.post(api + "/jira/import", files={"file": file})
+            self.assertEqual(200, response.status_code, response.text)
+            report = response.json()
+            self.assertEqual(counts, (report["created"], report["updated"], report["unchanged"]))
+            return report["errors"]
+
+        api, other = create_project("Import fixture"), create_project("Independent fixture")
+        header = "Issue key,Summary,Assignee,Status\n"
+        initial = ("tasks.csv", header + "LAB-1,First,owner,Done\nLAB-2,Keep,member,Done\n", "text/csv")
+        for client in (member, outsider):
+            self.assertEqual(404, client.post(api + "/jira/import", files={"file": initial}).status_code)
+        bad = ("invalid.csv", "Unknown,Summary\nLAB-1,Missing key header\n", "text/csv")
+        self.assertEqual(422, owner.post(api + "/jira/import", files={"file": bad}).status_code)
+        self.assertEqual([], upload(api, initial, (2, 0, 0)))
+        self.assertEqual([], upload(api, initial, (0, 0, 2)))
+        before = {task["jira_key"]: task for task in owner.get(api).json()["tasks"]}
+        task_id = before["LAB-1"]["id"]
+        local = {"description": "Серия 3", "priority": "Высокий", "start_date": "2027-03-09", "end_date": "2027-03-10"}
+        self.assertEqual(200, owner.put(api + "/tasks/" + task_id, json=local).status_code)
+        work = {"task_id": task_id, "date": "2027-03-09", "minutes": 45, "description": "Calibration"}
+        self.assertEqual(201, member.post(api + "/worklogs", json=work).status_code)
+
+        issue = ('issues.json', b'{"issues":[{"key":"LAB-1","fields":{"summary":"Separate",'
+                 b'"assignee":{"name":"member"},"status":{"name":"Done"}}}]}', "application/json")
+        self.assertEqual([], upload(other, issue, (1, 0, 0)))
+        mixed = ("tasks.csv", header + "lab-1,Updated,member,In Progress\nLAB-2,Invalid,owner,Unknown status\n"
+                 "LAB-3,Conflict A,owner,Done\nLAB-3,Conflict B,member,Done\nLAB-4,New,member,Done\n", "text/csv")
+        errors = upload(api, mixed, (1, 1, 0))
+        self.assertCountEqual([(3, "LAB-2", "Invalid"), (4, "LAB-3", "Conflict A"), (5, "LAB-3", "Conflict B")],
+                              [(row["row"], row["key"], row["title"]) for row in errors])
+        self.assertTrue(all(row["reason"] for row in errors))
+        tasks = owner.get(api).json()["tasks"]
+        self.assertCountEqual(["LAB-1", "LAB-2", "LAB-4"], [task["jira_key"] for task in tasks])
+        saved = {task["jira_key"]: task for task in tasks}
+        self.assertEqual(before["LAB-2"], saved["LAB-2"])
+        self.assertEqual({**before["LAB-1"], **local, "title": "Updated", "assignee": "member", "status": "В работе"},
+                         saved["LAB-1"])
+        log, = owner.get(api + "/exchange?start=2027-03-01&end=2027-03-31").json()["worklogs"]
+        self.assertEqual((task_id, 2700, "Calibration"), (log["task_id"], log["seconds"], log["description"]))
+        separate, = owner.get(other).json()["tasks"]
+        self.assertNotEqual(task_id, separate["id"])
+        self.assertEqual(("LAB-1", "Separate", "member", "Завершено"),
+                         (separate["jira_key"], separate["title"], separate["assignee"], separate["status"]))
+
+    def test_jira_export_maps_members_and_never_grants_project_access(self):
+        owner, observer = self.request("owner"), self.request("observer")
+        project = owner.post(self.prefix + "/api/projects", json={"name": "Jira labels"}).json()["id"]
+        url = self.prefix + "/api/projects/" + project
+        self.addCleanup(owner.delete, url)
+        with self.m.SessionLocal.begin() as db:
+            for username in ("jira_anna", "jira_max_1", "jira_max_2"):
+                db.add(self.m.UserDB(username=username, display_name="Анна" if username == "jira_anna" else "Макс"))
+                db.add(self.m.ProjectMemberDB(project_id=project, username=username))
+        export = ("Ключ;Название;Исполнитель;Статус\n"
+                  "KEY-1;A;Анна;В работе\nKEY-2;B;Макс;Проверка\n"
+                  "KEY-3;C;observer;На паузе\nKEY-4;D;Иван Петров;Выполнено\n")
+        response = owner.post(url + "/jira/import", files={"file": ("sample.csv", export, "text/csv")})
+        self.assertEqual(200, response.status_code)
+        report = response.json()
+        self.assertEqual(2, report["external"])
+        self.assertEqual(["KEY-2"], [e["key"] for e in report["errors"]])
+        saved = owner.get(url).json()
+        self.assertEqual({"KEY-1": "jira_anna", "KEY-3": "observer", "KEY-4": "Иван Петров"},
+                         {t["jira_key"]: t["assignee"] for t in saved["tasks"]})
+        self.assertNotIn("observer", saved["members"])
+        self.assertEqual(404, observer.get(url).status_code)
 
     def test_jira_cloud_import_paginates_and_flattens_rich_text(self):
         owner = self.request("owner")

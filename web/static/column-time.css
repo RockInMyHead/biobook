@@ -1,0 +1,184 @@
+#tab-column-time h2 {
+    font-size: 23px;
+    font-weight: 650;
+    letter-spacing: -.03em;
+}
+.ct-description, #columnReportNotice, .ct-empty, .ct-summary p, .ct-assignee {
+    color: var(--board-muted);
+    font-size: 13px;
+    line-height: 1.6;
+}
+.ct-description { margin-top: 6px; }
+#columnReportForm {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(154px, .75fr)) minmax(180px, 1.3fr) auto;
+    align-items: end;
+    gap: 16px;
+    padding: 18px 20px;
+    margin: 22px 0;
+    border-radius: 18px;
+    border: 1px solid var(--glass-border);
+    background: var(--board-card);
+}
+#columnReportForm label {
+    margin: 0;
+    color: var(--board-muted);
+    font-weight: 500;
+    font-size: 13px;
+    min-width: 0;
+}
+#columnReportForm :is(input, select) {
+    display: block;
+    font: inherit;
+    font-size: 14px;
+    color: var(--text-main);
+    background: var(--board-card);
+    border: 1px solid var(--input-border);
+    border-radius: 10px;
+    margin-top: 6px;
+    height: 44px;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    padding: 0 12px;
+}
+[data-theme="dark"] #columnReportForm input { color-scheme: dark; }
+#columnReportForm button, #columnReportCSV {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 20px;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 600;
+    border-radius: 24px;
+    background: var(--board-accent);
+    color: var(--board-card);
+}
+#columnReportCSV {
+    background: var(--board-card);
+    border: 1px solid var(--glass-strong-border);
+    color: var(--board-accent);
+}
+#columnReportForm button:hover { filter: brightness(.92); }
+#columnReportCSV:hover { border-color: var(--board-accent); }
+.ct-summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin: 26px 0 14px;
+}
+.ct-summary strong { font-size: 16px; }
+.ct-table {
+    border: 1px solid var(--glass-border);
+    border-radius: 18px;
+    overflow: hidden;
+    background: var(--board-card);
+    margin-bottom: 12px;
+}
+.ct-table table {
+    width: 100%;
+    table-layout: fixed;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+.ct-table th, .ct-table td {
+    padding: 18px 6px;
+    text-align: center;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+.ct-table th:first-child { width: 28%; padding-left: 20px; text-align: left; }
+.ct-table tbody tr { border-top: 1px solid var(--glass-border); }
+.ct-table tbody tr:hover { background: var(--glass-hover); }
+.ct-table thead, .ct-table tfoot { background: var(--board-base); }
+.ct-table thead th { font-size: 13px; font-weight: 600; color: var(--board-muted); }
+.ct-table tfoot :is(th,td), .ct-table .ct-total { font-weight: 650; }
+.ct-table tr > :nth-child(2) { --ct-color: #8494aa; }
+.ct-table tr > :nth-child(3) { --ct-color: #0ea5e9; }
+.ct-table tr > :nth-child(4) { --ct-color: #ed9c1a; }
+.ct-table tr > :nth-child(5) { --ct-color: #9370eb; }
+.ct-table tr > :nth-child(6) { --ct-color: #10b981; }
+.ct-table thead th:not(:first-child,:last-child)::before,
+.ct-table td[data-column] .ct-label::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--ct-color);
+}
+.ct-value { position: relative; display: inline-block; }
+.ct-bar {
+    position: absolute;
+    bottom: -6px;
+    left: 0;
+    height: 3px;
+    min-width: 2px;
+    border-radius: 4px;
+    background: var(--ct-color);
+}
+.ct-zero { color: var(--board-muted); }
+.ct-key, .ct-assignee { display: block; font-size: 12px; }
+.ct-key { color: var(--board-accent); font-weight: 650; margin-bottom: 3px; }
+.ct-assignee { margin-top: 4px; font-weight: 400; }
+.ct-label { display: none; }
+@media (max-width: 940px) {
+    #columnReportForm { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .ct-table { overflow: visible; border: 0; background: transparent; }
+    .ct-table :is(table, tbody, tfoot, tr) { display: block; }
+    .ct-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    .ct-table tbody tr, .ct-table tbody tr:hover, .ct-table tfoot {
+        padding: 14px 18px;
+        border: 1px solid var(--glass-border);
+        border-radius: 16px;
+        margin-bottom: 12px;
+        background: var(--board-card);
+    }
+    .ct-table tfoot { background: var(--board-base); }
+    .ct-table th:first-child {
+        width: 100%;
+        display: block;
+        padding: 0 0 12px;
+        margin-bottom: 6px;
+        border-bottom: 1px solid var(--glass-border);
+        font-size: 16px;
+        font-weight: 600;
+    }
+    .ct-table td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 0;
+        font-size: 13px;
+    }
+    .ct-label { display: inline-block; }
+    .ct-table .ct-total {
+        border-top: 1px solid var(--glass-border);
+        margin-top: 8px;
+        padding-top: 12px;
+    }
+}
+@media (max-width: 560px) {
+    #columnReportForm { padding: 14px 12px; gap: 12px 8px; }
+    #columnReportForm label:nth-child(3), #columnReportForm button { grid-column: 1 / -1; }
+    #columnReportForm input { padding: 0 5px; font-size: 13px; }
+    #columnReportCSV { padding: 0 12px; font-size: 13px; }
+    .ct-summary p { font-size: 11px; }
+    .ct-summary strong { font-size: 14px; }
+}
+@media (max-width: 365px) {
+    #columnReportForm { grid-template-columns: minmax(0,1fr); }
+}

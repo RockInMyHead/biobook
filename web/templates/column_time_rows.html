@@ -1,0 +1,67 @@
+<div class="ct-summary">
+    <div>
+        <strong>Задач в отчёте — {{ rows|length }}</strong>
+        <p>На {{ snapshot.strftime('%d.%m.%Y в %H:%M:%S') }} МСК</p>
+    </div>
+    <a id="columnReportCSV" href="{{ csv_url }}" download>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+        </svg>
+        Скачать CSV
+    </a>
+</div>
+{% if rows %}
+<div class="ct-table">
+    <table aria-label="Время в колонках по задачам" aria-describedby="ctFormat">
+        <thead>
+            <tr>
+                <th scope="col">Задача</th>
+                {% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}
+                <th scope="col">Итого</th>
+            </tr>
+        </thead>
+        <tbody id="columnReportRows">
+            {% for row in rows %}
+            <tr data-task-id="{{ row.id }}">
+                <th scope="row">
+                    {% if row.key %}<span class="ct-key">{{ row.key }}</span>{% endif %}
+                    {{ row.title }}
+                    <span class="ct-assignee">{{ member_names.get(row.assignee) or row.assignee or 'Без исполнителя' }}</span>
+                </th>
+                {% for column, duration in row.times.items() %}
+                <td data-column="{{ column }}" data-seconds="{{ seconds(duration) if row.total else '' }}"
+                    title="{{ seconds(duration) ~ ' с' if row.total else 'Нет данных за период' }}">
+                    <span class="ct-label">{{ column }}</span>
+                    {% if duration %}
+                    <span class="ct-value">{{ clock(duration) }}
+                        <span class="ct-bar" style="width:{{ (100 * (duration / row.total)) | round(2) }}%"></span>
+                    </span>
+                    {% else %}<span class="ct-zero">—</span>{% endif %}
+                </td>
+                {% endfor %}
+                <td class="ct-total">
+                    <span class="ct-label">Итого</span>
+                    {{ clock(row.total) if row.total else 'Нет данных' }}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr>
+                <th scope="row">Всего по задачам</th>
+                {% for column, duration in totals.items() %}
+                <td><span class="ct-label">{{ column }}</span>{{ clock(duration) if duration else '—' }}</td>
+                {% endfor %}
+                <td class="ct-total"><span class="ct-label">Итого</span>{{ clock(grand_total) if grand_total else '—' }}</td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+<p class="ct-description" id="ctFormat">
+    Время в формате ЧЧ:ММ:СС. Учитываем выходные и считаем с первой записи в истории до конца периода или момента формирования отчёта.
+    Итоги округляем после сложения. В CSV время указано в секундах, пустые ячейки означают отсутствие данных за период.
+</p>
+{% else %}
+<p class="ct-empty">Нет задач для выбранного исполнителя.</p>
+{% endif %}

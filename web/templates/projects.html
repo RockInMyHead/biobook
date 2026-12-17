@@ -4,6 +4,13 @@
 {% block nav_subtitle %}{% if current_project %}Проект: {{ current_project.name }}{% else %}Проекты{% endif %}{% endblock %}
 
 {% block extra_head %}
+{% if current_project %}
+<link rel="stylesheet" href="{{ base_path }}/static/project-board.css">
+<script src="{{ base_path }}/static/project-board.js" defer></script>
+<script src="{{ base_path }}/static/task-history.js" defer></script>
+<link rel="stylesheet" href="{{ base_path }}/static/column-time.css">
+<script src="{{ base_path }}/static/column-time.js" defer></script>
+{% endif %}
 <style>
     .modal {
         display: none;
@@ -110,25 +117,6 @@
     .gantt-bar.priority-medium { background: #f59e0b; color: black; }
     .gantt-bar.priority-low { background: #22c55e; color: black; }
     .gantt-weekend { background: color-mix(in srgb, var(--glass-bg) 30%, transparent); }
-
-    /* Kanban columns */
-    .kanban-col {
-        min-height: 200px;
-        border-radius: 12px;
-    }
-    .task-card {
-        cursor: pointer;
-        transition: transform 0.15s, box-shadow 0.15s;
-        border-radius: 10px;
-    }
-    .task-card:hover {
-        transform: translateY(-1px);
-        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    }
-
-    .priority-high { border-left: 3px solid #ef4444; }
-    .priority-medium { border-left: 3px solid #f59e0b; }
-    .priority-low { border-left: 3px solid #22c55e; }
 
     /* Tabs */
     .tab-btn {
@@ -298,6 +286,12 @@
 </style>
 {% endblock %}
 
+{% macro status_options(selected) %}
+    {% for status, label in task_statuses.items() %}
+    <option value="{{ status }}"{% if status == selected %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+{% endmacro %}
+
 {% block content %}
 {% if current_project %}
 
@@ -332,6 +326,9 @@
         <button class="tab-btn active" data-tab="tasks" onclick="switchTab('tasks')">
             <i data-lucide="list-checks" class="w-4 h-4 inline-block mr-1.5"></i>Задачи
         </button>
+        <button type="button" class="tab-btn" id="columnTimeTab" data-tab="column-time" onclick="switchTab('column-time')">
+            <i data-lucide="timer" class="w-4 h-4 inline-block mr-1.5" aria-hidden="true"></i>Время по колонкам
+        </button>
         <a class="tab-btn inline-flex items-center gap-1.5" href="{{ base_path }}/projects/{{ current_project.id }}/operations">
             <i data-lucide="calendar-days" class="w-4 h-4" aria-hidden="true"></i> Календарь и часы
         </a>
@@ -345,49 +342,29 @@
 
     <!-- ─── TASKS TAB ─── -->
     <div id="tab-tasks" class="tab-content">
-        <div class="flex justify-between items-center mb-6">
-            <h2 class="text-xl font-heading">Задачи проекта</h2>
-            <button onclick="openTaskModal()" class="font-bold py-2.5 px-5 rounded-full transition-colors flex items-center gap-2 text-sm" style="background: var(--primary); color: var(--primary-fg);" onmouseover="this.style.background='var(--primary-hover)'" onmouseout="this.style.background='var(--primary)'">
-                <i data-lucide="plus" class="w-4 h-4"></i>
-                Новая задача
-            </button>
-        </div>
-
-        <!-- Kanban columns -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="kanbanBoard">
-            {% set statuses = ['Открыто', 'В работе', 'На проверке', 'Завершено'] %}
-            {% for status in statuses %}
-            <div class="kanban-col liquid-glass p-4" style="border-color: var(--glass-border);">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-sm font-semibold" style="color: var(--text-main);">{{ status }}</h3>
-                    <span class="text-xs px-2 py-0.5 rounded-full" style="background: var(--glass-bg); color: var(--text-muted);">{{ project_tasks|selectattr('status','equalto',status)|list|length }}</span>
-                </div>
-                <div class="space-y-3">
-                    {% for t in project_tasks if t.status == status %}
-                    <div class="task-card liquid-glass p-4 priority-{{ t.priority|lower }}" style="border-color: var(--glass-border);" onclick="editTask('{{ t.id }}')">
-                        <div class="flex items-start justify-between gap-2 mb-2">
-                            <span class="text-sm font-medium" style="color: var(--text-main);">{{ t.title }}</span>
-                            <span class="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded-full border whitespace-nowrap" style="border-color: var(--glass-border); color: var(--text-muted);">{{ t.priority }}</span>
-                        </div>
-                        {% if t.assignee %}
-                        <div class="flex items-center gap-1.5 text-xs" style="color: var(--text-muted);">
-                            <i data-lucide="user" class="w-3 h-3"></i>
-                            {{ t.assignee }}
-                        </div>
-                        {% endif %}
-                        {% if t.start_date and t.end_date %}
-                        <div class="flex items-center gap-1.5 text-[10px] mt-1" style="color: var(--text-muted);">
-                            <i data-lucide="calendar" class="w-3 h-3"></i>
-                            {{ t.start_date[:10] }} - {{ t.end_date[:10] }}
-                        </div>
-                        {% endif %}
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endfor %}
-        </div>
+        {% include "project_board.html" %}
     </div>
+
+    <section id="tab-column-time" class="tab-content" style="display:none;" aria-labelledby="columnTimeTab">
+        <h2 class="font-heading text-xl">Отчёт по времени в колонках</h2>
+        <p class="ct-description">Обе даты входят в период. Время считаем по Москве и складываем все интервалы в каждой колонке.</p>
+        <form id="columnReportForm" action="{{ base_path }}/api/projects/{{ current_project.id|urlencode }}/column-time">
+            <label>Начало периода<input type="date" name="start" id="reportStart" value="{{ report_dates[0] }}" required></label>
+            <label>Конец периода<input type="date" name="end" id="reportEnd" value="{{ report_dates[1] }}" required></label>
+            <label>Текущий исполнитель
+                <select id="reportAssignee" name="assignee">
+                    <option value="">Все исполнители</option>
+                    <option data-unassigned value="__unassigned__">Без исполнителя</option>
+                    {% for name in report_assignees %}
+                    <option value="{{ name }}">{{ member_names.get(name) or name }}{% if user == name %} (вы){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button type="submit"><i data-lucide="refresh-cw" class="w-4 h-4" aria-hidden="true"></i>Показать</button>
+        </form>
+        <p id="columnReportNotice" role="status" hidden></p>
+        <div id="columnReportResult"></div>
+    </section>
 
     <!-- ─── GANTT TAB ─── -->
     <div id="tab-gantt" class="tab-content" style="display:none;">
@@ -460,8 +437,18 @@
         </button>
         <div class="mb-6">
             <h2 class="text-2xl font-heading font-bold mb-2" id="taskModalTitle">Новая задача</h2>
-            <p class="text-sm" style="color: var(--text-muted);">Создайте задачу для участников проекта</p>
+            <p id="taskSubtitle" class="text-sm"></p>
         </div>
+        <div id="taskViews" role="group" aria-label="Разделы задачи" hidden>
+            <button type="button" id="taskDetailsBtn" aria-controls="taskForm" aria-pressed="true">Детали</button>
+            <button type="button" id="taskHistoryBtn" aria-controls="taskHistory" aria-pressed="false">
+                <i data-lucide="history" class="w-4 h-4" aria-hidden="true"></i>История переходов
+            </button>
+        </div>
+        <section id="taskHistory" aria-labelledby="taskHistoryBtn" hidden>
+            <p id="taskHistoryMessage" role="status"></p>
+            <ol id="taskHistoryList"></ol>
+        </section>
         <div class="space-y-4" id="taskForm">
             <input type="hidden" id="taskId" value="">
             <div>
@@ -474,11 +461,11 @@
             </div>
             <div class="grid grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Ответственный</label>
+                    <label for="taskAssignee" class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Ответственный</label>
                     <select id="taskAssignee" class="form-input">
                         <option value="">Не назначен</option>
                         {% for m in project_members %}
-                        <option value="{{ m }}">{{ m }}</option>
+                        <option value="{{ m }}">{{ member_names.get(m) or m }}{% if m == user %} (вы){% endif %}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -492,12 +479,9 @@
                 </div>
             </div>
             <div>
-                <label class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Статус</label>
+                <label for="taskStatus" class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Статус</label>
                 <select id="taskStatus" class="form-input">
-                    <option>Открыто</option>
-                    <option>В работе</option>
-                    <option>На проверке</option>
-                    <option>Завершено</option>
+                    {{ status_options('Открыто') }}
                 </select>
             </div>
             <div class="task-date-grid">
@@ -560,7 +544,7 @@
 <div class="flex flex-col md:flex-row justify-between items-start md:items-end mb-12 gap-6">
     <div>
         <h1 class="text-4xl md:text-5xl font-heading tracking-tight mb-2">Проекты</h1>
-        <p class="text-sm" style="color: var(--text-muted);">CRM - задачи, Гант-диаграммы, командная работа</p>
+        <p class="text-sm" style="color: var(--text-muted);">Доски задач, диаграммы Ганта и работа в команде</p>
     </div>
     <div class="flex flex-wrap items-center gap-3">
     <a href="{{ base_path }}/projects/team?user={{ user }}" class="font-semibold text-sm px-4 py-3 rounded-full border"
@@ -587,7 +571,7 @@
             <i data-lucide="folder" class="w-10 h-10" style="color: var(--text-muted);"></i>
         </div>
         <h3 class="text-2xl font-heading mb-3">Нет проектов</h3>
-        <p class="max-w-md mx-auto mb-8" style="color: var(--text-muted);">Создайте первый проект, чтобы начать работать с задачами и диаграммой Ганта.</p>
+        <p class="max-w-md mx-auto mb-8" style="color: var(--text-muted);">Создайте проект, чтобы открыть доску задач и назначить исполнителей.</p>
         <button onclick="openProjectModal()" class="liquid-glass px-8 py-3 rounded-full transition-colors border" style="color: var(--text-main); border-color: var(--glass-border);">
             Создать проект
         </button>
@@ -659,7 +643,7 @@
 {% block extra_scripts %}
 <script>
 const BASE_PATH = '{{ base_path }}';
-const USER = '{{ user }}';
+const USER = {{ user | tojson }};
 const PROJECT_ID = '{{ current_project.id if current_project else "" }}';
 const GANTT_TASKS = {{ gantt_tasks | default([], true) | tojson }};
 
@@ -670,6 +654,7 @@ function switchTab(tab) {
     document.getElementById('tab-' + tab).style.display = 'block';
     document.querySelector('.tab-btn[data-tab="' + tab + '"]').classList.add('active');
     if (tab === 'gantt') renderGantt();
+    if (tab === 'column-time') document.getElementById('columnReportForm').requestSubmit();
 }
 
 // ── Custom date picker ──
@@ -872,47 +857,78 @@ async function createProject() {
 // ── Task Modal ──
 let editingTaskId = null;
 
-function openTaskModal(task) {
+function openTaskModal(status = 'Открыто') {
     document.getElementById('taskSaveError').hidden = true;
     editingTaskId = null;
+    taskHistory.reset();
     document.getElementById('taskModalTitle').textContent = 'Новая задача';
+    document.getElementById('taskSubtitle').textContent = 'Создайте задачу для участников проекта';
     document.getElementById('taskId').value = '';
     document.getElementById('taskTitle').value = '';
     document.getElementById('taskDesc').value = '';
-    document.getElementById('taskAssignee').value = '';
+    setTaskAssignee(document.getElementById('onlyMyTasks').checked ? USER : '');
     document.getElementById('taskPriority').value = 'Средний';
-    document.getElementById('taskStatus').value = 'Открыто';
+    document.getElementById('taskStatus').value = status;
     document.getElementById('taskStart').value = '';
     document.getElementById('taskEnd').value = '';
     document.getElementById('taskDeleteBtn').style.display = 'none';
     openModalFn(document.getElementById('taskModal'));
 }
 
-function editTask(taskId) {
-    const card = document.querySelector(`.task-card[onclick*="${taskId}"]`);
-    if (!card) return;
-    editingTaskId = taskId;
-    document.getElementById('taskModalTitle').textContent = 'Редактировать задачу';
-    document.getElementById('taskId').value = taskId;
-    document.getElementById('taskDeleteBtn').style.display = 'block';
-    // Fetch task details from server
-    fetch(BASE_PATH + '/api/projects/' + PROJECT_ID)
-        .then(r => r.json())
-        .then(data => {
-            const task = data.tasks.find(t => t.id === taskId);
-            if (!task) return;
-            document.getElementById('taskTitle').value = task.title || '';
-            document.getElementById('taskDesc').value = task.description || '';
-            document.getElementById('taskAssignee').value = task.assignee || '';
-            document.getElementById('taskPriority').value = task.priority || 'Средний';
-            document.getElementById('taskStatus').value = task.status || 'Открыто';
-            document.getElementById('taskStart').value = task.start_date ? task.start_date.slice(0,10) : '';
-            document.getElementById('taskEnd').value = task.end_date ? task.end_date.slice(0,10) : '';
-        });
-    openModalFn(document.getElementById('taskModal'));
+function setTaskAssignee(value) {
+    const select = document.getElementById('taskAssignee');
+    select.querySelector('[data-external]')?.remove();
+    if (value && !Array.from(select.options).some(option => option.value === value)) {
+        const option = new Option(value + ' (вне команды)', value);
+        option.dataset.external = 'true';
+        select.add(option);
+    }
+    select.value = value;
 }
 
-function closeTaskModal() { closeModalFn(document.getElementById('taskModal')); }
+async function editTask(taskId) {
+    const modal = document.getElementById('taskModal');
+    const subtitle = document.getElementById('taskSubtitle');
+    editingTaskId = taskId;
+    taskHistory.reset();
+    document.getElementById('taskModalTitle').textContent = 'Задача';
+    subtitle.textContent = 'Загружаем карточку…';
+    document.getElementById('taskForm').hidden = true;
+    document.getElementById('taskSaveError').hidden = true;
+    document.getElementById('taskId').value = taskId;
+    document.getElementById('taskDeleteBtn').style.display = 'block';
+    openModalFn(modal);
+    try {
+        const response = await fetch(BASE_PATH + '/api/projects/' + encodeURIComponent(PROJECT_ID), {cache: 'no-store'});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (editingTaskId !== taskId) return;
+        const task = data.tasks.find(t => t.id === taskId);
+        if (!task) throw new Error();
+        document.getElementById('taskModalTitle').textContent = task.jira_key || 'Задача';
+        subtitle.textContent = task.title;
+        document.getElementById('taskTitle').value = task.title || '';
+        document.getElementById('taskDesc').value = task.description || '';
+        setTaskAssignee(task.assignee || '');
+        document.getElementById('taskPriority').value = task.priority || 'Средний';
+        const status = document.getElementById('taskStatus');
+        const selected = Array.from(status.options).find(o => o.value === task.status || o.text === task.status);
+        status.value = selected?.value || 'Открыто';
+        status.dataset.initialValue = status.value;
+        document.getElementById('taskStart').value = task.start_date ? task.start_date.slice(0,10) : '';
+        document.getElementById('taskEnd').value = task.end_date ? task.end_date.slice(0,10) : '';
+        document.getElementById('taskViews').hidden = false;
+        document.getElementById('taskForm').hidden = false;
+    } catch {
+        if (editingTaskId === taskId) subtitle.textContent = 'Не удалось загрузить задачу. Откройте карточку ещё раз.';
+    }
+}
+
+function closeTaskModal() {
+    editingTaskId = null;
+    taskHistory.cancel();
+    closeModalFn(document.getElementById('taskModal'));
+}
 document.getElementById('taskModal')?.addEventListener('click', function(e) { if(e.target===this) closeTaskModal(); });
 
 async function saveTask() {
@@ -936,6 +952,10 @@ async function saveTask() {
         start_date: document.getElementById('taskStart').value,
         end_date: document.getElementById('taskEnd').value,
     };
+    // A title edit must not move a card back if a teammate moved it meanwhile.
+    if (editingTaskId && body.status === document.getElementById('taskStatus').dataset.initialValue) {
+        delete body.status;
+    }
     const url = editingTaskId
         ? BASE_PATH + '/api/projects/' + PROJECT_ID + '/tasks/' + editingTaskId
         : BASE_PATH + '/api/projects/' + PROJECT_ID + '/tasks';

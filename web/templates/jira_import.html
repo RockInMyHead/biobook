@@ -1,0 +1,49 @@
+<dialog id="jiraDialog" aria-labelledby="jiraHeading">
+    <div class="jira-top">
+        <div>
+            <h2 id="jiraHeading" tabindex="-1" class="font-heading">Импорт из Jira</h2>
+            <p>{{ current_project.name }}</p>
+        </div>
+        <button id="jiraClose" type="button" aria-label="Закрыть">
+            <i data-lucide="x" class="w-5 h-5" aria-hidden="true"></i>
+        </button>
+    </div>
+    <form id="jiraImportForm" action="{{ base_path }}/api/projects/{{ current_project.id|urlencode }}/jira/import" method="post" enctype="multipart/form-data">
+        <label class="jira-drop">
+            <input id="jiraFile" name="file" type="file" accept=".csv,.json" required
+                   aria-label="Выбрать выгрузку Jira" aria-describedby="jiraFileHelp">
+            <i data-lucide="file-up" aria-hidden="true"></i>
+            <strong id="jiraFilename">Выберите файл или перетащите сюда</strong>
+            <span id="jiraFileHelp">CSV или JSON · UTF-8 · до 5 МБ и 2 000 задач</span>
+        </label>
+        <p>В файле нужны ключ задачи, название, исполнитель и статус. Если ключ уже есть на доске, обновятся только эти поля.</p>
+        <a class="jira-example" href="{{ base_path }}/static/jira-example.csv" download>
+            <i data-lucide="download" class="w-4 h-4" aria-hidden="true"></i>Скачать пример CSV
+        </a>
+        <p id="jiraError" role="alert" hidden></p>
+        <div class="jira-actions">
+            <button type="button" data-dismiss>Отмена</button>
+            <button type="submit" class="jira-primary" disabled>Импортировать</button>
+        </div>
+    </form>
+    <div id="jiraReport" hidden>
+        <dl class="jira-counts">
+            <div><dt>Создано</dt><dd id="jiraCreated"></dd></div>
+            <div><dt>Обновлено</dt><dd id="jiraUpdated"></dd></div>
+            <div><dt>Без изменений</dt><dd id="jiraUnchanged"></dd></div>
+            <div><dt>Ошибки</dt><dd id="jiraFailed"></dd></div>
+        </dl>
+        <p id="jiraExternal" hidden>Имена исполнителей вне команды сохранены без выдачи доступа к проекту.</p>
+        <p id="jiraMine" hidden>На доске включён фильтр «Только мои задачи».</p>
+        <section id="jiraProblems" hidden>
+            <h3>Не удалось загрузить</h3>
+            <ul id="jiraRows" tabindex="0" aria-label="Ошибки импорта"></ul>
+            <p>Исправьте эти записи и загрузите файл ещё раз. Задачи с тем же ключом не продублируются.</p>
+        </section>
+        <div class="jira-actions">
+            <button type="button" id="jiraRetry">Другой файл</button>
+            <button type="button" class="jira-primary" data-dismiss>К доске</button>
+        </div>
+    </div>
+</dialog>
+<script src="{{ base_path }}/static/jira-import.js" defer></script>

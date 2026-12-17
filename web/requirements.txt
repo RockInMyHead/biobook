@@ -37,3 +37,4 @@ python-docx
 python-pptx
 reportlab
 nh3>=0.3.8,<0.4
+wasi-python==0.1.8; sys_platform == "darwin"

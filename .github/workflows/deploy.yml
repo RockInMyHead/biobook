@@ -1,41 +1,31 @@
-name: Deploy production
-
+name: Deploy Lab-Journal demo only
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      skip_indexnow:
-        description: "Skip IndexNow ping after deploy"
-        type: boolean
-        default: false
-      demo_public_key:
-        description: "Provision the BioLab demo and encrypt the new password to this Base64-encoded RSA public key"
-        type: string
-        required: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy to labjournal.tech
-    runs-on: ubuntu-latest
+  demo:
+    if: github.ref == 'refs/heads/release/demo-only-20261217'
     environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Verify Print Bridge release downloads
-        if: ${{ !inputs.demo_public_key }}
+      - name: Package demo with isolated Linux WASI runtime
         run: |
           set -euo pipefail
-          version=$(cat web/print_bridge/VERSION)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          release="https://github.com/$GITHUB_REPOSITORY/releases/download/print-bridge-v$version"
-          for platform in windows-x64 macos-arm64 macos-x64 linux-x64; do
-            curl -fsSIL --retry 2 --max-time 15 "$release/$platform.zip" > /dev/null
-          done
+          python3 -m pip install --only-binary=:all: --no-compile --target runtime wasi-python==0.1.8 wasmtime==51.0.0
+          tar --exclude=data --exclude=.env --exclude=__pycache__ --exclude='*.pyc' -czf "$RUNNER_TEMP/demo.tgz" web runtime
+          curl -fsSL --retry 2 --max-time 25 https://labjournal.tech/ -o /dev/null
 
       - name: Setup SSH
         env:
@@ -76,212 +66,40 @@ jobs:
           echo "SSH to production failed" >&2
           exit 1
 
-      - name: Sync web tree
-        if: ${{ !inputs.demo_public_key }}
+      - name: Activate only the demo and check public routes
         run: |
           set -euo pipefail
-          test -f "$HOME/.ssh/config"
-          test -f "$HOME/.ssh/deploy_key"
-          rsync -az --checksum --delete \
-            --exclude 'data/' \
-            --exclude '__pycache__/' \
-            --exclude '*.pyc' \
-            --exclude '.DS_Store' \
-            --exclude '._*' \
-            -e "ssh -F $HOME/.ssh/config" \
-            web/ lj-prod:/tmp/biobook-web-release/
-
-      - name: Install & restart biobook
-        if: ${{ !inputs.demo_public_key }}
-        env:
-          GIT_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          ssh lj-prod "GIT_SHA='${GIT_SHA}' bash -s" <<'REMOTE'
-          set -euo pipefail
-          SRC=/tmp/biobook-web-release
-          DST=/opt/bio-notebook/web
-          test -d "$SRC"
-          test -d "$DST"
-
-          # Record the running release before replacing its files.
-          systemctl show --property=WorkingDirectory,MainPID,ActiveEnterTimestamp biobook
-          stat -c 'previous_app_modified=%y' "$DST/app.py"
-          sha256sum "$SRC/app.py" "$DST/app.py"
-
-          # Install Argon2 into the interpreter used by the running service.
-          entrypoint=$(systemctl show --property=ExecStart --value biobook | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
-          case "$(basename "$entrypoint")" in
-            python*) service_python="$entrypoint" ;;
-            uvicorn) service_python=$(sed -n '1s/^#!//p' "$entrypoint") ;;
-            *) echo "Cannot identify the biobook Python interpreter" >&2; exit 1 ;;
-          esac
-          test -x "$service_python"
-          argon2_requirement=$(grep -xE 'argon2-cffi==[^[:space:]]+' "$SRC/requirements.txt")
-          qr_requirement=$(grep -xE 'qrcode==[^[:space:]]+' "$SRC/requirements.txt")
-          pdf_requirement=$(grep -xE 'reportlab(==[^[:space:]]+)?' "$SRC/requirements.txt")
-          sudo "$service_python" -m pip install "$argon2_requirement" "$qr_requirement" "$pdf_requirement"
-          sudo "$service_python" -c 'import argon2, qrcode, reportlab'
-
-          # Retain a protected SQLite snapshot before changing the password migration code.
-          if ! cmp -s "$SRC/services/password_hasher.py" "$DST/services/password_hasher.py"; then
-            sudo install -d -m 0700 /var/backups/biobook
-            backup=$(sudo mktemp /var/backups/biobook/password-migration.XXXXXXXX.sqlite)
-            sudo "$service_python" - "$DST/data/db.sqlite" "$backup" <<'BACKUP_PY'
-          import contextlib
-          import sqlite3
-          import sys
-          from pathlib import Path
-
-          source = Path(sys.argv[1]).resolve().as_uri() + "?mode=ro"
-          with contextlib.closing(sqlite3.connect(source, uri=True)) as db:
-              with contextlib.closing(sqlite3.connect(sys.argv[2])) as snapshot:
-                  db.backup(snapshot)
-                  if snapshot.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                      raise SystemExit("SQLite password migration backup failed integrity check")
-          BACKUP_PY
-          fi
-
-          # Keep runtime data & local secrets-ish files that must not vanish
-          sudo mkdir -p "$DST/data" "$DST/data/uploads"
-          sudo rsync -a --checksum --delete \
-            --exclude 'data/' \
-            --exclude '__pycache__/' \
-            --exclude '*.pyc' \
-            "$SRC/" "$DST/"
-
-          sudo chown -R www-data:www-data "$DST"
-          # Ensure data stays writable by the service user
-          sudo chown -R www-data:www-data "$DST/data" || true
-
-          # If AI_HTTP_PROXY is set, mirror to global outbound proxy (YooKassa bypasses proxy in app code).
-          ENV=/etc/biobook.env
-          if sudo test -f "$ENV"; then
-            PROXY=$(sudo grep -m1 '^AI_HTTP_PROXY=' "$ENV" | cut -d= -f2- || true)
-            if [ -n "$PROXY" ]; then
-              NO_PROXY_VAL='api.yookassa.ru,127.0.0.1,localhost,::1'
-              tmp=$(mktemp)
-              sudo grep -Ev '^(AI_HTTP_PROXY|TG_HTTP_PROXY|HTTP_PROXY|HTTPS_PROXY|NO_PROXY)=' "$ENV" > "$tmp" || true
-              {
-                echo "AI_HTTP_PROXY=${PROXY}"
-                echo "TG_HTTP_PROXY=${PROXY}"
-                echo "HTTP_PROXY=${PROXY}"
-                echo "HTTPS_PROXY=${PROXY}"
-                echo "NO_PROXY=${NO_PROXY_VAL}"
-              } >> "$tmp"
-              sudo install -m 600 -o root -g root "$tmp" "$ENV"
-              rm -f "$tmp"
+          stage=$(ssh lj-prod 'mktemp -d /tmp/labjournal-demo.XXXXXXXX')
+          [[ "$stage" =~ ^/tmp/labjournal-demo\.[A-Za-z0-9]{8}$ ]]
+          release="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          script="$stage/release-demo-only.sh"
+          cleanup() {
+            rc=$?
+            if [[ $rc != 0 && ${switched:-} == yes ]]; then
+              ssh lj-prod "sudo bash '$script' rollback '$release'" || echo "::error::Check rollback status"
             fi
-          fi
-
-          for path in app.py templates/experiment_detail.html templates/materials.html templates/inventory_card.html templates/inventory_print.html static/inventory-print.js; do
-            cmp "$SRC/$path" "$DST/$path"
-          done
-
-          sudo systemctl restart biobook
-
-          # Password migrations run before the server starts accepting connections.
-          code=$(curl -fs -o /dev/null -w '%{http_code}' --retry 10 --retry-connrefused \
-            --retry-delay 3 --retry-max-time 60 --max-time 12 http://127.0.0.1:3001/)
-          systemctl is-active biobook
-          echo "home_http=$code"
-          test "$code" = "200"
-
-          # Legacy path must 301, not 5xx
-          bn=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:3001/bio-notebook/ || echo 000)
-          echo "bio_notebook_http=$bn"
-          test "$bn" = "301" -o "$bn" = "302"
-
-          # Protected routes return 401 for guests. A 404 means the release is missing.
-          for path in /api/experiment/demo-colorimetry/report /api/inventory/consumable/demo-cuvettes/qr /api/inventory/consumable/demo-cuvettes/label /api/projects/team/workload; do
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 12 "http://127.0.0.1:3001$path")
-            printf '%s %s\n' "$path" "$code"
-            test "$code" = "401"
-          done
-
-          echo "DEPLOY_OK sha=${GIT_SHA:-unknown}"
-          REMOTE
-
-      - name: Deploy Lab-Journal demo
-        if: ${{ !inputs.demo_public_key }}
-        run: |
-          set -euo pipefail
-          upload_dir=$(ssh lj-prod 'mktemp -d /tmp/labjournal-demo.XXXXXXXX')
-          [[ "$upload_dir" =~ ^/tmp/labjournal-demo\.[A-Za-z0-9]{8}$ ]]
-          trap 'ssh lj-prod "rm -f -- $upload_dir/install-labjournal-demo.sh $upload_dir/biobook-demo.service $upload_dir/nginx-labjournal-demo.inc; rmdir -- $upload_dir"' EXIT
-          scp deploy/{install-labjournal-demo.sh,biobook-demo.service,nginx-labjournal-demo.inc} "lj-prod:$upload_dir/"
-          ssh lj-prod "sudo bash '$upload_dir/install-labjournal-demo.sh'"
-          curl -fsSL --max-time 25 https://labjournal.tech/demo -o "$RUNNER_TEMP/labjournal-demo.html"
-          grep -Fq 'id="heroNav"' "$RUNNER_TEMP/labjournal-demo.html"
-          if grep -Fq 'id="ceny"' "$RUNNER_TEMP/labjournal-demo.html"; then exit 1; fi
-          status=$(curl -fsS -L --cookie "" --max-time 25 -o /dev/null -w '%{http_code} %{url_effective}' https://labjournal.tech/demo/dashboard)
-          [[ "$status" == "200 https://labjournal.tech/demo/dashboard?user=demo-"* ]]
-
-      - name: Verify public BioLab routes
-        if: ${{ !inputs.demo_public_key }}
-        run: |
-          set -euo pipefail
-          for path in /api/experiment/demo-colorimetry/report /api/inventory/consumable/demo-cuvettes/qr /api/inventory/consumable/demo-cuvettes/label /api/projects/team/workload; do
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "https://labjournal.tech$path")
-            printf '%s %s\n' "$path" "$code"
-            test "$code" = "401"
-          done
-
-      - name: Provision BioLab demo
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.demo_public_key != '' }}
-        env:
-          DEMO_PUBLIC_KEY: ${{ inputs.demo_public_key }}
-        run: |
-          set -euo pipefail
-          [[ "$DEMO_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{300,2048}={0,2}$ ]]
-          printf '%s' "$DEMO_PUBLIC_KEY" | base64 -d | openssl pkey -pubin -noout
-          upload_dir=$(ssh lj-prod 'mktemp -d /tmp/biolab-demo.XXXXXXXX')
-          [[ "$upload_dir" =~ ^/tmp/biolab-demo\.[A-Za-z0-9]{8}$ ]]
-          trap 'ssh lj-prod "rm -f -- $upload_dir/seed.py; rmdir -- $upload_dir"' EXIT
-          scp scripts/seed_biolab_demo.py "lj-prod:$upload_dir/seed.py"
-          ssh lj-prod "DEMO_PUBLIC_KEY='$DEMO_PUBLIC_KEY' SEED_UPLOAD='$upload_dir/seed.py' bash -s" <<'REMOTE'
-          set -euo pipefail
-          unit=biobook.service
-          pid=$(systemctl show --property=MainPID --value "$unit")
-          [[ "$pid" =~ ^[1-9][0-9]*$ ]]
-          service_user=$(systemctl show --property=User --value "$unit")
-          service_user=${service_user:-www-data}
-          web_dir=$(systemctl show --property=WorkingDirectory --value "$unit")
-          test "$web_dir" = /opt/bio-notebook/web
-          entrypoint=$(systemctl show --property=ExecStart --value "$unit" | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
-          case "$(basename "$entrypoint")" in
-            python*) service_python="$entrypoint" ;;
-            uvicorn) service_python=$(sed -n '1s/^#!//p' "$entrypoint") ;;
-            *) exit 1 ;;
-          esac
-          test -x "$service_python"
-          test -f "$web_dir/data/db.sqlite"
-          runtime_env=()
-          while IFS= read -r -d '' entry; do
-            case "$entry" in
-              NOTEBOOKS_PATH=*|EXPERIMENT_FILES_DIR=*|PDF_EXPORT_FONT=*|PDF_EXPORT_BOLD_FONT=*|BASE_PATH=*) runtime_env+=("$entry") ;;
-            esac
-          done < <(sudo cat "/proc/$pid/environ")
-          script_dir=$(sudo -u "$service_user" mktemp -d /tmp/biolab-seed.XXXXXXXX)
-          trap 'sudo -u "$service_user" rm -f -- "$script_dir/seed.py"; sudo -u "$service_user" rmdir -- "$script_dir"' EXIT
-          sudo -u "$service_user" tee "$script_dir/seed.py" < "$SEED_UPLOAD" >/dev/null
-          sudo -u "$service_user" env "${runtime_env[@]}" PYTHONUTF8=1 "$service_python" \
-            "$script_dir/seed.py" --web-dir "$web_dir" --provision-public-key "$DEMO_PUBLIC_KEY"
-          REMOTE
-
-      - name: IndexNow ping
-        if: ${{ !inputs.demo_public_key && github.event.inputs.skip_indexnow != 'true' }}
-        run: |
-          set -euo pipefail
-          ssh lj-prod "bash -s" <<'REMOTE'
-          set -euo pipefail
-          KEY=$(sudo grep '^ADMIN_KEY=' /etc/biobook.env | cut -d= -f2- || true)
-          if [ -z "$KEY" ]; then
-            echo "ADMIN_KEY missing — skip IndexNow"
-            exit 0
-          fi
-          curl -sS --max-time 60 -X POST \
-            "http://127.0.0.1:3001/lab-admin/indexnow-ping?key=${KEY}" \
-            | head -c 1500 || true
-          echo
-          REMOTE
+            ssh lj-prod "rm -f -- '$stage/demo.tgz' '$script'; rmdir -- '$stage'" || true
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          scp deploy/release-demo-only.sh "$RUNNER_TEMP/demo.tgz" "lj-prod:$stage/"
+          switched=yes
+          ssh lj-prod "sudo bash '$script' install '$release'"
+          site=https://labjournal.tech
+          curl -fsSL --retry 2 --max-time 25 "$site/demo" -o "$RUNNER_TEMP/home"
+          grep -Fq 'id="heroNav"' "$RUNNER_TEMP/home"
+          grep -Fq 'Регистрация' "$RUNNER_TEMP/home"
+          if grep -Fq 'id="ceny"' "$RUNNER_TEMP/home"; then exit 1; fi
+          curl -fsS --max-time 25 "$site/demo/static/project-board.js?v=$GITHUB_SHA" | cmp - web/static/project-board.js
+          echo DEMO_LANDING_BOARD_OK
+          jar="$RUNNER_TEMP/cookies"
+          status=$(curl -fsSL --max-time 30 -c "$jar" -b "" -o /dev/null -w '%{http_code} %{url_effective}' "$site/demo/dashboard")
+          [[ "$status" == "200 $site/demo/dashboard?user=demo-"* ]]
+          awk '$3 == "/demo" && $4 == "TRUE" && $6 == "biobook_demo_sid" {found=1} END{exit !found}' "$jar"
+          echo DEMO_GUEST_OK
+          curl -fsS --max-time 75 -b "$jar" -H "Origin: $site" -H 'Content-Type: application/json' --data '{"code":"print(6 * 7)"}' "$site/demo/api/kernel/execute" |
+            python3 -c 'import json,sys; r=json.load(sys.stdin); assert not r["error"] and r["output"].strip()=="42" and r["compute_unit"]["id"]=="wasi"'
+          echo DEMO_PYTHON_OK
+          curl -fsSL --max-time 25 "$site/" -o /dev/null
+          ssh lj-prod "sudo bash '$script' verify '$release'"
+          echo "DEMO_RELEASE_OK $GITHUB_SHA"

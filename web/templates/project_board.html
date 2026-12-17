@@ -1,0 +1,67 @@
+<div class="board-toolbar">
+    <h2 class="text-xl font-heading">Доска задач</h2>
+    <label class="board-filter">
+        <input type="checkbox" id="onlyMyTasks" aria-controls="kanbanBoard">
+        Только мои задачи
+    </label>
+    {% if current_project.user_id == user %}
+    <button type="button" class="jira-trigger" id="jiraOpen" aria-haspopup="dialog">
+        <i data-lucide="upload" class="w-4 h-4" aria-hidden="true"></i>Импорт из Jira
+    </button>
+    {% endif %}
+    <button class="board-new" type="button" onclick="openTaskModal()">
+        <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>Новая задача
+    </button>
+</div>
+<p id="boardError" role="alert" hidden></p>
+<p id="boardFeedback" class="sr-only" role="status"></p>
+<div id="kanbanBoard" aria-label="Доска задач" role="region">
+    {% for status, label in task_statuses.items() %}
+    <section class="kanban-col" data-status="{{ status }}" aria-labelledby="lane-{{ loop.index }}">
+        <div class="board-heading">
+            <h3 id="lane-{{ loop.index }}">{{ label }}</h3>
+            <span class="board-count">{{ board_tasks[status]|length }}</span>
+        </div>
+        <div class="board-cards">
+            {% for task in board_tasks[status] %}
+            {% set key = jira_links.get(task.id) %}
+            {% set name = member_names.get(task.assignee) or task.assignee or 'Не назначен' %}
+            <article draggable="true" class="task-card" data-task-id="{{ task.id }}" data-assignee="{{ task.assignee or '' }}">
+                <span class="board-key{% if not key %} unlinked{% endif %}">{{ key or 'Без Jira' }}</span>
+                <button type="button" class="board-title">{{ task.title }}</button>
+                <div class="board-assignee" title="{{ task.assignee or name }}">
+                    {% if task.assignee %}
+                    <span class="board-avatar" aria-hidden="true">{{ name[:1]|upper }}</span>
+                    {% else %}
+                    <i data-lucide="user-round" class="w-4 h-4" aria-hidden="true"></i>
+                    {% endif %}
+                    <span>{{ name }}{% if task.assignee == user %} (вы){% endif %}</span>
+                </div>
+                {% if task.start_date or task.end_date or (task.priority and task.priority != 'Средний') %}
+                <div class="board-meta">
+                    {% if task.start_date or task.end_date %}
+                    <span>{% if task.start_date %}с {{ task.start_date[:10] }}{% endif %}{% if task.end_date %} до {{ task.end_date[:10] }}{% endif %}</span>
+                    {% endif %}
+                    {% if task.priority and task.priority != 'Средний' %}
+                    <span data-priority="{{ task.priority }}">{{ task.priority }}</span>
+                    {% endif %}
+                </div>
+                {% endif %}
+                <label class="board-move" title="Переместить задачу">
+                    <i data-lucide="arrow-right-left" class="w-4 h-4" aria-hidden="true"></i>
+                    <select aria-label="Переместить задачу «{{ task.title }}»">
+                        {{ status_options(status) }}
+                    </select>
+                </label>
+            </article>
+            {% endfor %}
+        </div>
+        <button type="button" class="board-add" aria-label="Новая задача в колонке «{{ label }}»">
+            <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>Добавить задачу
+        </button>
+    </section>
+    {% endfor %}
+</div>
+{% if current_project.user_id == user %}
+    {% include "jira_import.html" %}
+{% endif %}

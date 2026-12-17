@@ -19,6 +19,10 @@ _CLOUD_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", re.IGNORE
 _CLOUD_HOST = re.compile(r"[a-z0-9][a-z0-9-]*\.atlassian\.net", re.IGNORECASE)
 
 
+def valid_issue_key(value):
+    return isinstance(value, str) and len(value) <= 64 and bool(_ISSUE_KEY.fullmatch(value))
+
+
 @dataclass(frozen=True)
 class JiraIntegration:
     origin: str
@@ -91,8 +95,7 @@ class JiraClient:
         raise JiraError("Слишком много данных для обмена за один запрос. Сократите период.")
 
     def scoped_key(self, value):
-        return (isinstance(value, str) and _ISSUE_KEY.fullmatch(value)
-                and value.split("-", 1)[0] == self.config.project)
+        return valid_issue_key(value) and value.split("-", 1)[0] == self.config.project
 
     def issues(self, start, end):
         after = (datetime.date.fromisoformat(end) + datetime.timedelta(days=1)).isoformat()

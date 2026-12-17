@@ -147,7 +147,7 @@
                 {% set r_low = r_amount <= r_min %}
                 <tr role="row" class="border-b transition-colors" style="border-color: var(--table-border-light);" data-category="{{ r.category }}">
                     <td role="cell" class="py-3 pr-4">
-                        <div class="font-semibold" style="color: var(--text-main);">{{ r.name }}</div>
+                        <a class="font-semibold" style="color: var(--text-accent);" href="{{ base_path }}/inventory/reagent/{{ r.id }}">{{ r.name or 'Без названия' }}</a>
                         <div class="text-xs" style="color: var(--text-muted);">{{ r.supplier }}</div>
                     </td>
                     <td role="cell" data-label="Категория" class="py-3 pr-4" style="color: var(--text-secondary);">{{ r.category }}</td>
@@ -168,7 +168,7 @@
                     <td role="cell" data-label="Проект" class="py-3 pr-4" style="color: var(--text-secondary);">{{ r.project or '-' }}</td>
                     <td role="cell" data-label="Местоположение" class="py-3 pr-4" style="color: var(--text-secondary);">{{ r.location or '-' }}</td>
                     <td role="cell" class="material-actions py-3 pr-0 text-right">
-                        <a class="text-xs px-2 py-2 inline-block" href="{{ base_path }}/inventory/reagent/{{ r.id }}" style="color: var(--text-accent);" aria-label="QR-код для {{ r.name }}">QR-код</a>
+                        <a class="text-xs px-2 py-2 inline-block" href="{{ base_path }}/inventory/reagent/{{ r.id }}#label-page" style="color: var(--text-accent);" aria-label="QR-код для {{ r.name }}">QR-код</a>
                         <button type="button" class="text-xs px-2" style="color: var(--text-muted);" onmouseover="this.style.color='var(--text-main)'" onmouseout="this.style.color='var(--text-muted)'" onclick="editReagent('{{ r.id }}')">Изменить</button>
                         <button type="button" class="text-xs px-2" style="color: var(--low-stock-text);" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'" onclick="deleteReagent('{{ r.id }}')">Удалить</button>
                     </td>
@@ -319,6 +319,7 @@
             </div>
         </div>
         <div class="mt-6">
+            <p id="reagentEditError" role="alert" hidden class="mb-3 text-sm text-red-500"></p>
             <button type="button" onclick="saveEditReagent()" class="w-full font-bold py-3 rounded-full transition-colors" style="background: var(--primary); color: var(--primary-fg);" onmouseover="this.style.background='var(--primary-hover)'" onmouseout="this.style.background='var(--primary)'">Сохранить</button>
         </div>
     </div>
@@ -498,6 +499,7 @@
         return data.items.find(i => i.id === id);
     }
 
+    let originalReagent;
     async function editReagent(id) {
         const r = await fetchReagentData(id);
         if (!r) return;
@@ -515,6 +517,8 @@
         document.getElementById('er_expiry').value = r.expiry;
         document.getElementById('er_project').value = r.project;
         document.getElementById('er_location').value = r.location;
+        originalReagent = r;
+        document.getElementById('reagentEditError').hidden = true;
         openEditReagentModal();
     }
 
@@ -535,9 +539,31 @@
             project: document.getElementById('er_project').value,
             location: document.getElementById('er_location').value,
         };
-        await fetch(`{{ base_path }}/api/reagents/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        closeEditReagentModal();
-        location.reload();
+        // A stage may have consumed stock since the user opened this form.
+        for (const key of Object.keys(payload)) {
+            if (payload[key] === String(originalReagent[key] ?? '')) delete payload[key];
+        }
+        if ('amount' in payload || 'unit' in payload) {
+            payload.expected_amount = originalReagent.amount;
+            payload.expected_unit = originalReagent.unit;
+        }
+        const error = document.getElementById('reagentEditError');
+        try {
+            const response = await fetch(`{{ base_path }}/api/reagents/${id}`, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+            });
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                error.textContent = data.detail || 'Не удалось сохранить реактив. Откройте карточку заново.';
+                error.hidden = false;
+                return;
+            }
+            closeEditReagentModal();
+            location.reload();
+        } catch {
+            error.textContent = 'Не удалось связаться с сервером. Проверьте соединение.';
+            error.hidden = false;
+        }
     }
 
     async function deleteConsumable(id){

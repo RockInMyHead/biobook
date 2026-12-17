@@ -1,7 +1,30 @@
 {% extends "base.html" %}
 {% block title %}{{ item.name }}{% endblock %}
 {% block nav_subtitle %}{{ kind_name }}{% endblock %}
-{% block extra_head %}{% include "_inventory_print_assets.html" %}{% endblock %}
+{% block extra_head %}
+{% include "_inventory_print_assets.html" %}
+{% if kind == "reagent" %}
+<style>
+    #usage-history { scroll-margin-top: 5rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    #usage-history ol { margin: 1rem 0 0; padding: 0; list-style: none; }
+    .usage-entry { padding: 1rem 0; border-top: 1px solid var(--glass-border); }
+    .usage-entry:last-child { padding-bottom: 0; }
+    .usage-meta, .usage-balance { font-size: .83rem; color: var(--text-secondary); }
+    .usage-by, .usage-line, .usage-pages { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem 1rem; }
+    .usage-line { margin: .55rem 0; align-items: baseline; }
+    .usage-change { font-size: 1.05rem; }
+    .usage-return, .usage-source a, .usage-pages a { color: var(--text-accent); }
+    .usage-balance strong { color: var(--text-main); margin-left: .25rem; }
+    .usage-source, .usage-pages { font-size: .9rem; }
+    .usage-source a { text-decoration: underline; text-underline-offset: .18rem; }
+    .usage-pages { margin-top: 1rem; align-items: center; }
+    .usage-pages a { padding: .65rem 0; }
+    @media (max-width: 550px) {
+        .usage-line, .usage-by { flex-direction: column; }
+    }
+</style>
+{% endif %}
+{% endblock %}
 {% block content %}
 <div class="max-w-3xl mx-auto">
     <a href="{{ base_path }}{{ back_path }}" class="inline-flex items-center gap-2 mb-4 text-sm" style="color: var(--text-accent);">
@@ -36,6 +59,7 @@
         {% endif %}
     </div>
     {% if kind == "equipment" %}{% include "_equipment_operations.html" %}{% endif %}
+    {% if kind == "reagent" %}{% include "_reagent_history.html" %}{% endif %}
     {% include "_inventory_print_controls.html" %}
 </div>
 {% endblock %}

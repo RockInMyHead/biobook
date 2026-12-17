@@ -7,6 +7,8 @@ import time
 import hmac
 import secrets
 import threading
+from itertools import chain, groupby
+from decimal import Decimal, localcontext
 import io
 import asyncio
 from pathlib import Path
@@ -37,7 +39,9 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.concurrency import run_in_threadpool
 
-from sqlalchemy import create_engine, Column, String, Text, ForeignKey, JSON, DateTime, Integer, UniqueConstraint, func, distinct
+from sqlalchemy import create_engine, Column, String, Text, ForeignKey, JSON, DateTime, Integer, UniqueConstraint, Index, func, distinct
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from password_mail import password_mail_enabled, send_password_mail
@@ -54,11 +58,12 @@ def is_russian_email(email: str) -> bool:
 
 
 from services.experiment_graph import ExperimentGraphScopePolicy
+from services import column_time, jira_export
 from services.jira import JiraClient, JiraError, JiraIntegration, jira_text
 from services.print_bridge_relay import BridgeError, PrintBridgeRelay
 from services.telegram_inbound import TelegramInboundPolicy
 from services.yookassa_webhook import YooKassaWebhookService
-from sqlalchemy.orm import Session, declarative_base, sessionmaker
+from sqlalchemy.orm import Session, declarative_base, relationship, sessionmaker
 from guide_publish import apply_scheduled_publish_metadata, guide_is_public, public_guide_articles
 import daily_stats_report
 
@@ -775,6 +780,30 @@ class ReagentDB(Base):
     project = Column(String, default="")
     location = Column(String, default="")
 
+class ReagentUsageDB(Base):
+    """One stock movement per reagent and stage save, including version restores."""
+    __tablename__ = "reagent_usage"
+    __table_args__ = (Index("ix_reagent_usage_history", "reagent_id", "id"),)
+    id = Column(Integer, primary_key=True)
+    reagent_id = Column(String, ForeignKey("reagents.id"), nullable=False)
+    user_id = Column(String, nullable=False)
+    actor = Column(String, nullable=False)
+    actor_name = Column(String, nullable=False)
+    changed_at = Column(String, nullable=False)
+    # Keep historical labels even when the experiment is renamed or deleted.
+    exp_id = Column(String, nullable=False)
+    experiment_name = Column(String, nullable=False)
+    node_id = Column(String, nullable=False)
+    stage_name = Column(String, nullable=False)
+    revision = Column(Integer, nullable=False)
+    restored = Column(Integer, nullable=False)
+    unit = Column(String, nullable=False)
+    used_before = Column(String, nullable=False)
+    used_after = Column(String, nullable=False)
+    stock_change = Column(String, nullable=False)
+    stock_after = Column(String, nullable=False)
+
+
 class ConsumableDB(Base):
     __tablename__ = "consumables"
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4())[:8])
@@ -801,6 +830,21 @@ class ProjectTaskDB(Base):
     end_date = Column(String, default="")
     created_by = Column(String, default="")
     created_at = Column(String, default=lambda: datetime.datetime.now().isoformat())
+
+
+class ProjectTaskTransitionDB(Base):
+    __tablename__ = "project_task_transitions"
+    __table_args__ = (Index("ix_task_history", "project_id", "task_id", "id"),)
+    id = Column(Integer, primary_key=True)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False)
+    task_id = Column(String, ForeignKey("project_tasks.id"), nullable=False)
+    task = relationship(ProjectTaskDB)
+    from_column = Column(String, nullable=True)  # NULL denotes the initial known column.
+    to_column = Column(String, nullable=False)
+    actor = Column(String, nullable=False)
+    changed_at = Column(String, nullable=False)
+    source = Column(String, nullable=False)
+
 
 class ProjectMemberDB(Base):
     __tablename__ = "project_members"
@@ -4309,6 +4353,8 @@ async def legal_document_page(request: Request):
 @app.get("/guides", response_class=HTMLResponse)
 @app.get("/guides/", response_class=HTMLResponse)
 async def guides_index(request: Request):
+    if DEMO_MODE:
+        return _not_found_response("/guides/")
     articles = sorted(_public_guide_articles(), key=lambda a: a["published"], reverse=True)
     hub_updated = _guides_hub_lastmod(articles)
     return templates.TemplateResponse(
@@ -5015,11 +5061,12 @@ def _team_workload(db: Session, username: str) -> list[dict]:
         ProjectMemberDB.project_id.in_(projects)
     ))
     tasks = db.query(ProjectTaskDB).filter(ProjectTaskDB.project_id.in_(projects)).all()
-    members.update(task.assignee.strip() for task in tasks if task.assignee)
     people = {
         user.username: user.display_name or user.username
         for user in db.query(UserDB).filter(UserDB.username.in_(members))
     }
+    # Resolve account names only for actual members, not arbitrary Jira labels.
+    members.update(task.assignee.strip() for task in tasks if task.assignee)
     rows = {
         name: {"username": name, "name": people.get(name, name), "assigned": 0,
                "in_progress": 0, "done": 0, "overdue": 0, "deadlines": []}
@@ -5077,12 +5124,66 @@ def _require_project(db: Session, request: Request, project_id: str, *, owner_on
     return project
 
 
+# Stored values are also used by imports, time reports and older clients.
+_TASK_STATUSES = {
+    "Открыто": "Список задач",
+    "В работе": "В работе",
+    "На паузе": "На паузе",
+    "На проверке": "Проверка",
+    "Завершено": "Выполнено",
+}
+_TASK_STATUS_BY_LABEL = {label: status for status, label in _TASK_STATUSES.items()}
+
+
+def _board_status(status):
+    canonical = _TASK_STATUS_BY_LABEL.get(status, status)
+    return canonical if canonical in _TASK_STATUSES else "Открыто"
+
+
+def _tasks_with_history(db: Session, project_id: str) -> set[str]:
+    return {task_id for (task_id,) in db.query(ProjectTaskTransitionDB.task_id)
+            .filter_by(project_id=project_id).distinct()}
+
+
+def _set_task_status(db: Session, task: ProjectTaskDB, status: str, actor: str, *,
+                     source: str = "board", initial_state: bool = False):
+    """Append observed changes in the same transaction as the card update."""
+    old = _TASK_STATUSES[_board_status(task.status)]
+    new = _TASK_STATUSES[status]
+    if initial_state and sa_inspect(task).pending:
+        # Only new cards lack an old column. Legacy NULL statuses appear in the backlog.
+        old = new
+    task.status = status
+    if not initial_state and old == new:
+        return
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds")
+
+    def record(previous, current):
+        db.add(ProjectTaskTransitionDB(
+            project_id=task.project_id, task=task, from_column=previous, to_column=current,
+            actor=actor, changed_at=now, source=source,
+        ))
+
+    if initial_state:
+        # For a pre-existing link, only the status observed now is known.
+        record(None, old)
+    if old != new:
+        record(old, new)
+
+
+def _project_jira_links(db: Session, project_id: str) -> dict[str, str]:
+    return dict(db.query(JiraTaskLinkDB.task_id, JiraTaskLinkDB.issue_key)
+                .filter_by(project_id=project_id).all())
+
+
 @app.get("/projects", response_class=HTMLResponse)
 async def projects_page(request: Request, user: str, project: str = None, db: Session = Depends(get_db)):
     projects = _projects_for_user(db, user).all()
     all_users = []
     current_project = None
-    project_tasks = []
+    board_tasks = {status: [] for status in _TASK_STATUSES}
+    jira_links = {}
+    member_names = {}
     project_members = []
     gantt_tasks: list[dict] = []
     if project:
@@ -5093,7 +5194,11 @@ async def projects_page(request: Request, user: str, project: str = None, db: Se
             project_tasks = db.query(ProjectTaskDB).filter(ProjectTaskDB.project_id == project).all()
             members = db.query(ProjectMemberDB).filter(ProjectMemberDB.project_id == project).all()
             project_members = [m.username for m in members]
+            jira_links = _project_jira_links(db, project)
+            member_names = dict(db.query(UserDB.username, UserDB.display_name)
+                                .filter(UserDB.username.in_(project_members)).all())
             for t in project_tasks:
+                board_tasks[_board_status(t.status)].append(t)
                 start = (t.start_date or "").strip()
                 end = (t.end_date or "").strip()
                 if start and end:
@@ -5114,7 +5219,13 @@ async def projects_page(request: Request, user: str, project: str = None, db: Se
             "user": user,
             "projects": projects,
             "current_project": current_project,
-            "project_tasks": project_tasks,
+            "task_statuses": _TASK_STATUSES,
+            "board_tasks": board_tasks,
+            "report_dates": _project_operation_filters("", "") if current_project else None,
+            "report_assignees": sorted({t.assignee for items in board_tasks.values() for t in items if t.assignee},
+                                       key=lambda name: (member_names.get(name) or name).casefold()),
+            "jira_links": jira_links,
+            "member_names": member_names,
             "project_members": project_members,
             "all_users": all_users,
             "gantt_tasks": gantt_tasks,
@@ -5239,7 +5350,7 @@ async def experiment_detail(request: Request, user: str, exp_id: str, viewing_us
 
 import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 
 _GRAPH_STOPWORDS = {
     # RU function / generic lab words
@@ -6819,8 +6930,29 @@ def equipment_qr_visibility(
     return RedirectResponse(f"{BASE_PATH}/inventory/equipment/{quote(item_id, safe='')}", status_code=303)
 
 
+def _reagent_history(db: Session, item: ReagentDB, page: int):
+    size = 10
+    events = (db.query(ReagentUsageDB).filter_by(reagent_id=item.id, user_id=item.user_id)
+              .order_by(ReagentUsageDB.id.desc()).offset((page - 1) * size).limit(size + 1).all())
+    rows = events[:size]
+    experiments = {exp.id: exp for exp in db.query(ExperimentDB).filter(
+        ExperimentDB.user_id == item.user_id, ExperimentDB.id.in_({row.exp_id for row in rows})
+    )} if rows else {}
+    entries = []
+    for row in rows:
+        exp = experiments.get(row.exp_id)
+        stage_url = None
+        if exp and _find_node(exp, row.node_id):
+            stage_url = (f"{BASE_PATH}/experiment/{quote(item.user_id, safe='')}/{quote(exp.id, safe='')}"
+                         f"/node/{quote(row.node_id, safe='')}")
+        entries.append({"event": row, "stage_url": stage_url,
+                        "when": datetime.datetime.fromisoformat(row.changed_at).strftime("%d.%m.%Y %H:%M:%S")})
+    return {"entries": entries, "page": page, "more": len(events) > size}
+
+
 @app.get("/inventory/{kind}/{item_id}", response_class=HTMLResponse)
-async def inventory_card(request: Request, kind: str, item_id: str, db: Session = Depends(get_db)):
+async def inventory_card(request: Request, kind: str, item_id: str, db: Session = Depends(get_db),
+                         history_page: int = Query(1, ge=1, le=1000000000)):
     user = get_session_username(request)
     qr_visibility_token = ""
     operations = {}
@@ -6861,6 +6993,7 @@ async def inventory_card(request: Request, kind: str, item_id: str, db: Session 
                   ("Минимальный остаток", f"{item.min_amount} {item.unit}"), ("Местоположение", item.location),
                   ("Поставщик", item.supplier)]
         if kind == "reagent":
+            operations = _reagent_history(db, item, history_page)
             fields.extend([("Концентрация", item.concentration), ("Срок годности", item.expiry)])
         else:
             fields.append(("Комментарий", item.comment))
@@ -7335,7 +7468,8 @@ def sanitize_note_html(value: str) -> str:
               "textarea", "tfoot", "th", "thead", "tr", "u", "ul"},
         attributes={"*": {"class", "style", "title", "contenteditable"},
                     "a": {"href"}, "img": {"src", "alt", "width", "height"},
-                    "span": {"data-reagent-id", "data-reagent-name", "data-reagent-supplier"},
+                    "span": {"data-reagent-id", "data-reagent-name", "data-reagent-supplier",
+                             "data-reagent-amount", "data-reagent-unit"},
                     "div": {"id"}, "button": {"type", "data-cell-id"},
                     "i": {"data-lucide"}, "textarea": {"placeholder", "spellcheck", "rows", "cols"},
                     "td": {"colspan", "rowspan"}, "th": {"colspan", "rowspan", "scope"}},
@@ -7349,20 +7483,34 @@ def sanitize_note_html(value: str) -> str:
 
 
 def _store_note(db: Session, request: Request, exp_id: str, node_id: str, html: str,
-                revision: int, *, annotation_url: str | None = None, message: str = "Автосохранение"):
+                revision: int, *, annotation_url: str | None = None, restored: bool = False):
     if type(revision) is not int or revision < 0:
         raise HTTPException(409, "Обновите страницу перед сохранением заметки.")
     html = sanitize_note_html(html)
-    fields = {NodeNotesDB.notes_html: html, NodeNotesDB.revision: revision + 1}
-    if annotation_url is not None:
-        fields[NodeNotesDB.annotation_url] = _sanitize_note_attribute("img", "src", annotation_url) or ""
+    # Claim the revision before reading stock. This first write serializes
+    # competing stages on SQLite and leaves the previous note available.
     query = db.query(NodeNotesDB).filter_by(exp_id=exp_id, node_id=node_id)
-    if query.filter(NodeNotesDB.revision == revision).update(fields, synchronize_session=False) != 1:
+    try:
+        if query.filter(NodeNotesDB.revision == revision).update(
+                {NodeNotesDB.revision: revision + 1}, synchronize_session=False) != 1:
+            raise HTTPException(409, "Заметка изменилась. Скопируйте свою правку и обновите страницу.")
+        note = query.populate_existing().one()
+        previous = note.notes_html or ""
+        author = _version_author_label(request, db)
+        if "data-reagent-" in html or "data-reagent-" in previous:
+            with localcontext() as ctx:
+                ctx.prec = 50
+                html = _resolve_note_reagents(db, _active_username(request), previous, html,
+                                              note=note, author=author, restored=restored)
+        note.notes_html = html
+        if annotation_url is not None:
+            note.annotation_url = _sanitize_note_attribute("img", "src", annotation_url) or ""
+        version = _maybe_create_node_version(db, exp_id=exp_id, node_id=node_id, html=html,
+                                             author=author, message="Восстановление версии" if restored else "Автосохранение")
+        db.commit()
+    except Exception:
         db.rollback()
-        raise HTTPException(409, "Заметка изменилась. Скопируйте свою правку и обновите страницу.")
-    version = _maybe_create_node_version(db, exp_id=exp_id, node_id=node_id, html=html,
-                                         author=_version_author_label(request, db), message=message)
-    db.commit()
+        raise
     return {"ok": True, "revision": revision + 1, "version_id": version.id if version else None}
 
 
@@ -7373,36 +7521,94 @@ async def save_node_notes(request: Request, db: Session = Depends(get_db)):
     _owned_experiment(db, request, exp_id)
     if not isinstance(html, str):
         raise HTTPException(422, "Текст заметки должен быть строкой.")
-    if "data-reagent-id" in html.lower():
-        html = _resolve_note_reagents(db, _active_username(request), exp_id, node_id, html)
     annotation = body.get("annotation_url")
     return _store_note(db, request, exp_id, node_id, html, body.get("revision"),
                        annotation_url=annotation if isinstance(annotation, str) else None)
 
 
-def _resolve_note_reagents(db: Session, username: str, exp_id: str, node_id: str, html: str) -> str:
+def _reagent_quantity(value: str, *, stock=False) -> Decimal:
+    raw = (value or "").strip().replace(",", ".")
+    if not raw and not stock:
+        return Decimal(0)
+    if not re.fullmatch(r"[0-9]{1,24}(?:\.[0-9]{1,12})?", raw):
+        if stock:
+            raise HTTPException(422, "Проверьте остаток реактива в справочнике. Он должен быть числом.")
+        raise HTTPException(422, "Введите неотрицательное число до 24 цифр и до 12 знаков после запятой.")
+    return Decimal(raw)
+
+
+def _quantity_text(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
+def _resolve_note_reagents(db: Session, username: str, previous: str, html: str, *,
+                           note: NodeNotesDB, author: str, restored: bool) -> str:
+    """Reconcile the current stage only. Each repeated reference contributes once."""
     from bs4 import BeautifulSoup
 
     def snapshot(tag):
         return tuple(tag.get(f"data-reagent-{field}", "") for field in ("id", "name", "supplier"))
 
-    soup = BeautifulSoup(sanitize_note_html(html), "html.parser")
+    def totals(tags):
+        amounts = defaultdict(Decimal)
+        for tag in tags:
+            amount = _reagent_quantity(tag.get("data-reagent-amount"))
+            if amount:
+                key = (tag["data-reagent-id"], tag.get("data-reagent-unit", "").strip())
+                amounts[key] += amount
+        return amounts
+
+    soup = BeautifulSoup(html, "html.parser")
     tags = soup.select("span[data-reagent-id]")
-    if not tags:
-        return str(soup)
-    saved = db.query(NodeNotesDB.notes_html).filter_by(exp_id=exp_id, node_id=node_id).scalar()
-    existing = {snapshot(tag) for tag in BeautifulSoup(saved or "", "html.parser").select("span[data-reagent-id]")}
-    new_ids = {tag["data-reagent-id"] for tag in tags if snapshot(tag) not in existing}
+    for tag in soup.select("span[data-reagent-amount]"):
+        if not tag.has_attr("data-reagent-id") or tag.find_parent("span", attrs={"data-reagent-id": True}):
+            raise HTTPException(422, "Выберите реактив из справочника заново.")
+    saved = BeautifulSoup(previous, "html.parser").select("span[data-reagent-id]")
+    existing = {snapshot(tag) for tag in saved}
+    before, after = totals(saved), totals(tags)
+    changes = {key: after[key] - before[key] for key in before.keys() | after.keys()
+               if after[key] != before[key]}
+    required = {tag["data-reagent-id"] for tag in tags if snapshot(tag) not in existing}
+    required.update(item_id for item_id, unit in changes)
     available = {record.id: record for record in db.query(ReagentDB).filter(
-        ReagentDB.user_id == username, ReagentDB.id.in_(new_ids)
-    )} if new_ids else {}
-    if set(available) != new_ids:
-        raise HTTPException(403, "Нет доступа к выбранному реактиву.")
+        ReagentDB.user_id == username, ReagentDB.id.in_(required)
+    )} if required else {}
+    if set(available) != required:
+        raise HTTPException(403, "Реактив удалён или недоступен. Изменения не сохранены.")
+
+    if changes:
+        exp = db.query(ExperimentDB).filter_by(id=note.exp_id, user_id=username).one_or_none()
+        stage = _find_node(exp, note.node_id) if exp else None
+        if not stage:
+            raise HTTPException(409, "Этап больше недоступен. Расход не изменён.")
+        changed_at = _operation_timestamp().isoformat()
+
+    for (item_id, unit), delta in changes.items():
+        reagent = available[item_id]
+        if not unit or unit != (reagent.unit or "").strip():
+            raise HTTPException(422, "Единица расхода не совпадает со справочником. Проверьте карточку реактива.")
+        stock = _reagent_quantity(reagent.amount, stock=True)
+        if delta > stock:
+            raise HTTPException(422, f"Недостаточно реактива «{reagent.name}». На складе доступно "
+                                f"{_quantity_text(stock)} {unit}. Для изменения нужно ещё "
+                                f"{_quantity_text(delta)} {unit}. Расход и остаток не изменились.")
+        reagent.amount = _quantity_text(stock - delta)
+        db.add(ReagentUsageDB(
+            reagent_id=item_id, user_id=reagent.user_id, actor=username, actor_name=author,
+            changed_at=changed_at, exp_id=exp.id, experiment_name=exp.name or "Без названия",
+            node_id=note.node_id, stage_name=stage.get("title") or "Этап без названия",
+            revision=note.revision, restored=int(restored), unit=unit,
+            used_before=_quantity_text(before[item_id, unit]), used_after=_quantity_text(after[item_id, unit]),
+            stock_change=_quantity_text(-delta), stock_after=reagent.amount,
+        ))
+
     for tag in tags:
         item_id, name, supplier = snapshot(tag)
         if (item_id, name, supplier) not in existing:
             reagent = available[item_id]
             name, supplier = reagent.name or "", reagent.supplier or ""
+        amount = _reagent_quantity(tag.get("data-reagent-amount"))
+        unit = tag.get("data-reagent-unit", "").strip()
         tag.clear()
         tag["data-reagent-name"] = name
         tag["data-reagent-supplier"] = supplier
@@ -7410,7 +7616,14 @@ def _resolve_note_reagents(db: Session, username: str, exp_id: str, node_id: str
         link = soup.new_tag("a", href=_inventory_target("reagent", item_id))
         link.string = name or "Без названия"
         tag.extend(["Реактив: ", link, f" · поставщик: {supplier or 'не указан'}"])
-    return str(soup)
+        if amount:
+            tag["data-reagent-amount"] = _quantity_text(amount)
+            tag["data-reagent-unit"] = unit
+            tag.append(f" · расход: {_quantity_text(amount).replace('.', ',')} {unit}")
+        else:
+            tag.attrs.pop("data-reagent-amount", None)
+            tag.attrs.pop("data-reagent-unit", None)
+    return sanitize_note_html(str(soup))
 
 
 # ── Export helpers (DOCX / PDF / PPTX) ──
@@ -8372,7 +8585,7 @@ async def rollback_version(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(404, "Версия не найдена.")
     _owned_experiment(db, request, version.exp_id)
     return _store_note(db, request, version.exp_id, version.node_id, version.html_snapshot or "",
-                       body.get("revision"), message="Восстановление версии")
+                       body.get("revision"), restored=True)
 
 
 # ── API: STT ──
@@ -9007,6 +9220,9 @@ _kernel_exec_locks: dict[str, asyncio.Lock] = {}
 _KERNEL_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
 _KERNEL_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kernel_worker.py")
 _KERNEL_TIMEOUT_SEC = 20
+_WASI_PYTHON = os.environ.get("LABJOURNAL_WASI_PYTHON")
+_DEMO_WASI = DEMO_MODE and (sys.platform == "darwin" or bool(_WASI_PYTHON))
+_WASI_SLOTS = asyncio.Semaphore(2)
 _KERNEL_SECRET_ENV_KEYS = (
     "AI_API_KEY",
     "AI_API_URL",
@@ -9124,6 +9340,12 @@ def _kernel_artifacts_changed(dir_path: str, before: dict[str, float]) -> list[s
 
 
 def _kernel_sandbox_command(out_dir: str, csv_source: str | None = None) -> list[str] | None:
+    if _DEMO_WASI:
+        # Demo cells run inside WebAssembly. Only the WASI host
+        # receives these paths. The guest sees one virtual, read-only /input.csv.
+        worker = Path(_KERNEL_WORKER).with_name("wasi_kernel.py")
+        cache = (Path(DATABASE_DIR) / ".wasi-cache").resolve()
+        return [_WASI_PYTHON or sys.executable, "-I", str(worker), str(cache), os.path.abspath(csv_source) if csv_source else ""]
     sandbox = shutil.which("bwrap") if sys.platform.startswith("linux") else None
     if not sandbox:
         return None
@@ -9167,18 +9389,21 @@ def _run_kernel_subprocess(code: str, out_dir: str, meta: dict, csv_source: str 
          "meta": {**meta, "KERNEL_OUTPUT_DIR": "/work"}},
         ensure_ascii=False,
     ).encode("utf-8")
-    env = _kernel_scrubbed_env("/work")
+    # Allow for compilation on the first cold start. WASI separately limits
+    # actual guest execution to 15 seconds, including on the first request.
+    timeout = 60 if _DEMO_WASI else _KERNEL_TIMEOUT_SEC
+    env = {"LANG": "en_US.UTF-8", "TMPDIR": "/tmp"} if _DEMO_WASI else _kernel_scrubbed_env("/work")
     try:
         proc = subprocess.run(
             cmd,
             input=payload,
             capture_output=True,
-            timeout=_KERNEL_TIMEOUT_SEC,
+            timeout=timeout,
             env=env,
             cwd=out_dir,
         )
     except subprocess.TimeoutExpired:
-        return f"Превышено время выполнения ({_KERNEL_TIMEOUT_SEC} с).", True
+        return f"Превышено время выполнения ({timeout} с).", True
     except OSError:
         logging.getLogger(__name__).exception("Could not start the Python sandbox")
         return "Безопасная среда Python недоступна. Запуск отключён.", True
@@ -9237,6 +9462,8 @@ async def execute_code(request: Request, db: Session = Depends(get_db)):
 
     compute_unit_id = (body.get("compute_unit") or "rtx4090").strip()
     compute_unit = COMPUTE_UNITS.get(compute_unit_id, COMPUTE_UNITS["rtx4090"])
+    if _DEMO_WASI:
+        compute_unit = {"id": "wasi", "name": "Python WASI · CPU", "vram": ""}
 
     out_dir = _kernel_output_dir(session_user, exp_id)
     lock_key = f"{session_user}:{exp_id}"
@@ -9253,7 +9480,11 @@ async def execute_code(request: Request, db: Session = Depends(get_db)):
     images: list[dict[str, str]] = []
     async with lock:
         before_artifacts = _snapshot_kernel_artifacts(out_dir)
-        output, error = await asyncio.to_thread(_run_kernel_subprocess, code, out_dir, meta, csv_source)
+        if _DEMO_WASI:
+            async with _WASI_SLOTS:
+                output, error = await asyncio.to_thread(_run_kernel_subprocess, code, out_dir, meta, csv_source)
+        else:
+            output, error = await asyncio.to_thread(_run_kernel_subprocess, code, out_dir, meta, csv_source)
         changed_artifacts = _kernel_artifacts_changed(out_dir, before_artifacts)
 
     for name in changed_artifacts:
@@ -9964,10 +10195,14 @@ async def create_reagent(request: Request, db: Session = Depends(get_db)):
 
 @app.put("/api/reagents/{item_id}")
 async def update_reagent(item_id: str, request: Request, db: Session = Depends(get_db)):
+    body = await request.json()
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     r = db.query(ReagentDB).filter(ReagentDB.id == item_id, ReagentDB.user_id == _active_username(request)).first()
     if not r:
         return JSONResponse({"ok": False}, status_code=404)
-    body = await request.json()
+    if body.get("expected_amount", r.amount) != r.amount or body.get("expected_unit", r.unit) != r.unit:
+        raise HTTPException(409, f"Остаток изменился. Сейчас на складе {r.amount} {r.unit}. "
+                            "Откройте карточку заново и проверьте количество.")
     r.name = body.get("name", r.name)
     r.supplier = body.get("supplier", r.supplier)
     r.category = body.get("category", r.category)
@@ -9986,8 +10221,10 @@ async def update_reagent(item_id: str, request: Request, db: Session = Depends(g
 
 @app.delete("/api/reagents/{item_id}")
 async def delete_reagent(item_id: str, request: Request, db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     r = db.query(ReagentDB).filter(ReagentDB.id == item_id, ReagentDB.user_id == _active_username(request)).first()
     if r:
+        db.query(ReagentUsageDB).filter_by(reagent_id=r.id, user_id=r.user_id).delete()
         db.delete(r)
         db.commit()
     return JSONResponse({"ok": True})
@@ -10098,18 +10335,19 @@ async def get_project_detail(item_id: str, request: Request, db: Session = Depen
     if p.user_id == _active_username(request):
         invites = db.query(ProjectInviteDB).filter(ProjectInviteDB.project_id == item_id).all()
     member_names = [m.username for m in members]
+    jira_links = _project_jira_links(db, item_id)
     return JSONResponse({
         "ok": True,
         "project": {"id": p.id, "name": p.name, "status": p.status, "description": p.description or "", "end_date": p.end_date or "", "user_id": p.user_id},
-        "tasks": [{"id": t.id, "title": t.title, "description": t.description, "assignee": t.assignee, "status": t.status, "priority": t.priority, "start_date": t.start_date, "end_date": t.end_date, "created_by": t.created_by} for t in tasks],
+        "tasks": [{"id": t.id, "jira_key": jira_links.get(t.id), "title": t.title,
+                   "description": t.description, "assignee": t.assignee, "status": t.status,
+                   "priority": t.priority, "start_date": t.start_date, "end_date": t.end_date,
+                   "created_by": t.created_by} for t in tasks],
         "members": member_names,
         "invites": [{"code": i.code, "created_by": i.created_by, "created_at": i.created_at} for i in invites],
     })
 
 # ── API: Project Tasks ──
-
-_TASK_STATUSES = {"Открыто", "В работе", "На проверке", "Завершено"}
-
 
 def _task_values(body: dict, existing: ProjectTaskDB | None = None) -> dict:
     defaults = {"title": "", "description": "", "assignee": "", "status": "Открыто",
@@ -10117,6 +10355,8 @@ def _task_values(body: dict, existing: ProjectTaskDB | None = None) -> dict:
     values = {key: body.get(key, getattr(existing, key, fallback)) for key, fallback in defaults.items()}
     if not isinstance(values["title"], str) or not values["title"].strip():
         raise HTTPException(422, "Введите название задачи.")
+    if isinstance(values["status"], str):
+        values["status"] = _TASK_STATUS_BY_LABEL.get(values["status"], values["status"])
     if not isinstance(values["status"], str) or values["status"] not in _TASK_STATUSES:
         raise HTTPException(422, "Выберите допустимый статус задачи.")
     values["title"] = values["title"].strip()
@@ -10130,19 +10370,42 @@ async def create_task(project_id: str, request: Request, db: Session = Depends(g
     body = await request.json()
     t = ProjectTaskDB(project_id=project_id, created_by=_active_username(request), **_task_values(body))
     db.add(t)
+    _set_task_status(db, t, t.status, t.created_by, source="created", initial_state=True)
     db.commit()
     return JSONResponse({"ok": True, "id": t.id})
 
+@app.get("/api/projects/{project_id}/tasks/{task_id}/history")
+def task_history(project_id: str, task_id: str, request: Request, db: Session = Depends(get_db)):
+    _require_project(db, request, project_id)
+    if not db.query(ProjectTaskDB.id).filter_by(project_id=project_id, id=task_id).first():
+        raise HTTPException(404, "Задача не найдена.")
+    event = ProjectTaskTransitionDB
+    rows = (db.query(event, UserDB.display_name)
+            .outerjoin(UserDB, UserDB.username == event.actor)
+            .filter(event.project_id == project_id, event.task_id == task_id)
+            .order_by(event.id.desc()))
+    return JSONResponse({"history": [
+        {"id": row.id, "from_column": row.from_column, "to_column": row.to_column,
+         "changed_at": row.changed_at, "actor": row.actor, "actor_name": name or row.actor,
+         "source": row.source}
+        for row, name in rows
+    ]}, headers={"Cache-Control": "private, no-store"})
+
+
 @app.put("/api/projects/{project_id}/tasks/{task_id}")
 async def update_task(project_id: str, task_id: str, request: Request, db: Session = Depends(get_db)):
-    _require_project(db, request, project_id)
-    t = db.query(ProjectTaskDB).filter(ProjectTaskDB.id == task_id, ProjectTaskDB.project_id == project_id).first()
-    if not t:
-        return JSONResponse({"ok": False}, status_code=404)
     body = await request.json()
-    for key, value in _task_values(body, t).items():
-        setattr(t, key, value)
-    db.commit()
+    # Lock before reading the old column, including when a Jira import is in progress.
+    with db.begin():
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        _require_project(db, request, project_id)
+        t = db.query(ProjectTaskDB).filter_by(id=task_id, project_id=project_id).first()
+        if not t:
+            return JSONResponse({"ok": False}, status_code=404)
+        values = _task_values(body, t)
+        _set_task_status(db, t, values.pop("status"), _active_username(request))
+        for key, value in values.items():
+            setattr(t, key, value)
     return JSONResponse({"ok": True})
 
 @app.delete("/api/projects/{project_id}/tasks/{task_id}")
@@ -10151,6 +10414,7 @@ async def delete_task(project_id: str, task_id: str, request: Request, db: Sessi
     _require_project(db, request, project_id)
     t = db.query(ProjectTaskDB).filter(ProjectTaskDB.id == task_id, ProjectTaskDB.project_id == project_id).first()
     if t:
+        db.query(ProjectTaskTransitionDB).filter_by(task_id=task_id, project_id=project_id).delete()
         db.query(ProjectWorklogDB).filter_by(task_id=task_id, project_id=project_id).delete()
         db.query(JiraTaskLinkDB).filter_by(task_id=task_id, project_id=project_id).delete()
         db.delete(t)
@@ -10160,6 +10424,79 @@ async def delete_task(project_id: str, task_id: str, request: Request, db: Sessi
 def _project_operation_filters(start, end):
     today = _operation_timestamp().date()
     return _date_range(start or today.replace(day=1).isoformat(), end or today.isoformat(), required=True)
+
+
+def _column_time_rows(db, project_id, start, stop, assignee, unassigned):
+    task, link, event = ProjectTaskDB, JiraTaskLinkDB, ProjectTaskTransitionDB
+    rows = (db.query(task.id, task.title, task.assignee, link.issue_key, event.changed_at, event.to_column)
+            .outerjoin(link, (link.project_id == task.project_id) & (link.task_id == task.id))
+            .outerjoin(event, (event.project_id == task.project_id) & (event.task_id == task.id))
+            .filter(task.project_id == project_id))
+    if unassigned:
+        rows = rows.filter(func.coalesce(task.assignee, "") == "")
+    elif assignee:
+        rows = rows.filter(task.assignee == assignee)
+
+    # Read each task's history once, including visits that started before the first day.
+    rows = rows.order_by(task.title, task.id, event.changed_at, event.id).yield_per(1000)
+    for task_id, group in groupby(rows, key=lambda row: row.id):
+        first = next(group)
+        events = ((row.changed_at, row.to_column) for row in chain((first,), group) if row.changed_at)
+        times = column_time.durations(events, _TASK_STATUSES.values(), start, stop)
+        yield {"id": task_id, "title": first.title, "key": first.issue_key or "",
+               "assignee": first.assignee or "", "times": times, "total": sum(times.values(), column_time.ZERO)}
+
+
+def _column_time_report(project_id: str, request: Request, start: str = "", end: str = "",
+                        assignee: str = "", unassigned: bool = False, as_of: str = "",
+                        db: Session = Depends(get_db)):
+    _require_project(db, request, project_id)
+    if assignee and unassigned:
+        raise HTTPException(422, "Выберите один вариант фильтра по исполнителю.")
+    start, end = _project_operation_filters(start, end)
+    try:
+        left, right, snapshot = column_time.window(start, end, as_of, datetime.datetime.now(datetime.timezone.utc))
+    except (ValueError, OverflowError):
+        raise HTTPException(422, "Проверьте даты и время формирования отчёта.") from None
+    rows = list(_column_time_rows(db, project_id, left, right, assignee, unassigned))
+    params = {"start": start, "end": end, "as_of": snapshot.isoformat()}
+    if assignee:
+        params["assignee"] = assignee
+    if unassigned:
+        params["unassigned"] = "true"
+    return {
+        "rows": rows, "columns": list(_TASK_STATUSES.values()), "start": start, "end": end,
+        "snapshot": snapshot.astimezone(column_time.PROJECT_ZONE),
+        "csv_url": f"{BASE_PATH}/api/projects/{quote(project_id, safe='')}/column-time.csv?" + urlencode(params),
+    }
+
+
+@app.get("/api/projects/{project_id}/column-time", response_class=HTMLResponse)
+def column_time_table(project_id: str, request: Request, report=Depends(_column_time_report),
+                      db: Session = Depends(get_db)):
+    member_names = dict(db.query(UserDB.username, UserDB.display_name)
+                        .join(ProjectMemberDB, ProjectMemberDB.username == UserDB.username)
+                        .filter(ProjectMemberDB.project_id == project_id).all())
+    totals = {name: sum((row["times"][name] for row in report["rows"]), column_time.ZERO)
+              for name in report["columns"]}
+    return templates.TemplateResponse(request, "column_time_rows.html", {
+        **report, "member_names": member_names, "totals": totals, "grand_total": sum(totals.values(), column_time.ZERO),
+        "clock": column_time.clock, "seconds": column_time.seconds,
+    }, headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/projects/{project_id}/column-time.csv")
+def export_column_time(report=Depends(_column_time_report)):
+    headings = ("Ключ Jira", "Задача", "Исполнитель", *(f"{name} (с)" for name in report["columns"]), "Итого (с)")
+
+    def csv_rows():
+        for row in report["rows"]:
+            # A blank is unknown, whereas 0 means no time in this particular column.
+            times = (*row["times"].values(), row["total"])
+            yield (row["key"], row["title"], row["assignee"],
+                   *(column_time.seconds(value) if row["total"] else "" for value in times))
+
+    return _record_csv(f'column-time-{report["start"]}-{report["end"]}.csv', headings, csv_rows())
 
 
 def _project_worklog_rows(db, project_id, start, end, author=""):
@@ -10195,7 +10532,7 @@ def project_operations(project_id: str, request: Request, month: str = "", start
     for log, _title in worklogs:
         totals[log.author] = totals.get(log.author, 0) + log.seconds
     tasks = db.query(ProjectTaskDB).filter_by(project_id=project_id).order_by(ProjectTaskDB.title).all()
-    links = {link.task_id: link.issue_key for link in db.query(JiraTaskLinkDB).filter_by(project_id=project_id)}
+    links = _project_jira_links(db, project_id)
     weeks = []
     for week in calendar.Calendar().monthdayscalendar(visible_month.year, visible_month.month):
         days = []
@@ -10270,7 +10607,7 @@ def export_project_exchange(project_id: str, request: Request, start: str = "", 
                             db: Session = Depends(get_db)):
     project = _require_project(db, request, project_id, owner_only=True)
     start, end = _project_operation_filters(start, end)
-    links = {link.task_id: link.issue_key for link in db.query(JiraTaskLinkDB).filter_by(project_id=project_id)}
+    links = _project_jira_links(db, project_id)
     tasks = db.query(ProjectTaskDB).filter_by(project_id=project_id).order_by(ProjectTaskDB.id)
     rows = _project_worklog_rows(db, project_id, start, end)
     return JSONResponse({
@@ -10283,6 +10620,90 @@ def export_project_exchange(project_id: str, request: Request, start: str = "", 
                       "seconds": row.seconds, "description": row.description, "source": row.source,
                       "jira_worklog_id": row.external_id} for row, _ in rows],
     }, headers={"Cache-Control": "private, no-store"})
+
+
+def _jira_assignees(db: Session, project: ProjectDB):
+    members = {member for (member,) in db.query(ProjectMemberDB.username).filter_by(project_id=project.id)}
+    members.add(project.user_id)
+    names = {}
+    for username in members:
+        names.setdefault(username.casefold(), set()).add(username)
+    for username, display in db.query(UserDB.username, UserDB.display_name).filter(UserDB.username.in_(members)):
+        if display:
+            names.setdefault(" ".join(display.split()).casefold(), set()).add(username)
+    return members, names
+
+
+def _apply_jira_export(db: Session, project: ProjectDB, issues, actor: str):
+    members, names = _jira_assignees(db, project)
+    integration = JiraIntegration.configured(project.id)
+    # Scope both sides of the lookup. A key can legitimately occur in many projects.
+    linked = {link.issue_key: task for link, task in db.query(JiraTaskLinkDB, ProjectTaskDB)
+              .outerjoin(ProjectTaskDB, (ProjectTaskDB.id == JiraTaskLinkDB.task_id)
+                         & (ProjectTaskDB.project_id == JiraTaskLinkDB.project_id))
+              .filter(JiraTaskLinkDB.project_id == project.id)}
+    report = {"created": 0, "updated": 0, "unchanged": 0, "external": 0, "errors": []}
+    new_links = []
+    tracked = _tasks_with_history(db, project.id)
+    for issue in issues:
+        if issue.error:
+            report["errors"].append(issue.failure(issue.error))
+            continue
+        if integration and not issue.key.startswith(integration.project + "-"):
+            report["errors"].append(issue.failure(f"В этом проекте ожидается ключ {integration.project}-…"))
+            continue
+
+        assignee = issue.assignee
+        matches = names.get(assignee.casefold(), set())
+        if assignee not in members and matches:
+            if len(matches) > 1:
+                report["errors"].append(issue.failure(f"Имя «{assignee}» неоднозначно. Укажите логин участника."))
+                continue
+            assignee = next(iter(matches))
+
+        task = linked.get(issue.key)
+        if task is None and issue.key in linked:
+            report["errors"].append(issue.failure("Не найдена связанная карточка в этом проекте."))
+            continue
+        if assignee and assignee not in members:
+            # Keep the exported label, without creating an account or granting project access.
+            report["external"] += 1
+        if task is None:
+            task = ProjectTaskDB(id=uuid.uuid4().hex, project_id=project.id, created_by=project.user_id)
+            db.add(task)
+            new_links.append(JiraTaskLinkDB(task_id=task.id, project_id=project.id, issue_key=issue.key))
+            report["created"] += 1
+        elif (task.title, task.assignee, task.status) == (issue.title, assignee, issue.status):
+            report["unchanged"] += 1
+        else:
+            report["updated"] += 1
+        task.title, task.assignee = issue.title, assignee
+        _set_task_status(db, task, issue.status, actor, source="jira_file", initial_state=task.id not in tracked)
+    db.flush()
+    db.add_all(new_links)
+    return report
+
+
+@app.post("/api/projects/{project_id}/jira/import")
+def import_jira_file(project_id: str, request: Request, file: UploadFile = File(...),
+                     db: Session = Depends(get_db)):
+    _require_project(db, request, project_id, owner_only=True)
+    db.rollback()
+    try:
+        issues = jira_export.read_issues(file.filename or "", file.file.read(jira_export.MAX_BYTES + 1))
+    except JiraError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+    # As in the online sync, serialize the lookup and writes, including concurrent re-uploads.
+    try:
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        project = _require_project(db, request, project_id, owner_only=True)
+        report = _apply_jira_export(db, project, issues, _active_username(request))
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(503, "Не удалось записать задачи. Изменения отменены. Повторите импорт.") from None
+    return JSONResponse(report, headers={"Cache-Control": "private, no-store"})
 
 
 def _jira_object(value):
@@ -10351,15 +10772,20 @@ def import_project_jira(project_id: str, request: Request, start: str = Form(...
     members.add(project.user_id)
     links = {link.issue_key: link for link in db.query(JiraTaskLinkDB).filter_by(project_id=project_id)}
     categories = {"new": "Открыто", "indeterminate": "В работе", "done": "Завершено"}
+    tracked = _tasks_with_history(db, project_id)
+    actor = _active_username(request)
     for issue_key, (fields, category, jira_user, logs) in records.items():
         link = links.get(issue_key)
         task = db.get(ProjectTaskDB, link.task_id) if link else None
+        if task is not None and task.project_id != project_id:
+            raise HTTPException(409, "Связанная задача относится к другому проекту.")
         if task is None:
             task = ProjectTaskDB(project_id=project_id, created_by=project.user_id)
             db.add(task)
         task.title = str(fields.get("summary") or issue_key)[:400]
         task.description = jira_text(fields.get("description"))[:10000]
-        task.status = categories.get(category, "Открыто")
+        _set_task_status(db, task, categories.get(category, "Открыто"), actor,
+                         source="jira_api", initial_state=task.id not in tracked)
         task.assignee = jira_user if jira_user in members else ""
         due = str(fields.get("duedate") or "")
         # Preserve a locally scheduled end if Jira has no due date.
@@ -10975,7 +11401,7 @@ def _drain_file_cleanup(db: Session):
 
 
 def _delete_project_rows(db: Session, project: ProjectDB):
-    for model in (ProjectWorklogDB, JiraTaskLinkDB, ProjectTaskDB, ProjectMemberDB, ProjectInviteDB):
+    for model in (ProjectTaskTransitionDB, ProjectWorklogDB, JiraTaskLinkDB, ProjectTaskDB, ProjectMemberDB, ProjectInviteDB):
         db.query(model).filter_by(project_id=project.id).delete()
     db.delete(project)
 
@@ -11028,7 +11454,7 @@ def _delete_user_rows(db: Session, user: UserDB):
     for organization in db.query(OrganizationDB).filter_by(owner_id=username).all():
         db.query(OrganizationMemberDB).filter_by(org_id=organization.id).delete()
         db.delete(organization)
-    for model in (ReagentDB, ConsumableDB, LoginSessionDB, PasswordCodeDB, ExportTemplateDB, ReferralLinkDB,
+    for model in (ReagentUsageDB, ReagentDB, ConsumableDB, LoginSessionDB, PasswordCodeDB, ExportTemplateDB, ReferralLinkDB,
                   EquipmentBookingDB, OrganizationMemberDB):
         db.query(model).filter_by(user_id=username).delete()
     db.query(ProjectMemberDB).filter_by(username=username).delete()
