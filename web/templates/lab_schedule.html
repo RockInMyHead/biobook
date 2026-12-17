@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Загрузка команды' if tab == 'tempo' else 'Календарь лаборатории' }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ base_path }}/static/lab-schedule.css">
+{% if tab == 'calendar' %}<script defer src="{{ base_path }}/static/lab-schedule.js"></script>{% endif %}
+{% endblock %}
+{% block content %}
+{% set url = base_path ~ '/lab-schedule' %}
+{% set project_q = 'project=' ~ (project|urlencode) %}
+{% macro icon(name) %}<i data-lucide="{{ name }}" aria-hidden="true"></i>{% endmacro %}
+{% macro project_select() %}
+  <label>Проект<select name="project"><option value="">Все проекты</option>{% for pid,name in projects.items() %}<option value="{{ pid }}" {{ 'selected' if project == pid }}>{{ name }}</option>{% endfor %}</select></label>
+{% endmacro %}
+{% macro number(n) %}{{ ('%.2f'|format(n)).rstrip('0').rstrip('.')|replace('.', ',') }}{% endmacro %}
+{% macro pct(n) %}{% if n is not none %}{{ number(n) }}%{% else %}—{% endif %}{% endmacro %}
+<div class="ls">
+  <nav class="ls-back"><a href="{{ base_path }}/projects?{{ project_q }}">{{ icon('arrow-left') }} Проекты</a><a href="{{ base_path }}/analytics?{{ project_q }}">{{ icon('chart-no-axes-combined') }} Аналитика</a></nav>
+  <div class="ls-row ls-hero">
+    <h1 class="font-heading">{{ 'Загрузка команды' if tab == 'tempo' else 'Календарь лаборатории' }}</h1>
+    <nav class="ls-tabs">
+      <a href="{{ url }}?{{ project_q }}" {% if tab=='calendar' %}aria-current="page"{% endif %}>{{ icon('calendar-days') }} Календарь</a>
+      <a href="{{ url }}?tab=tempo&{{ project_q }}" {% if tab=='tempo' %}aria-current="page"{% endif %}>{{ icon('clock-3') }} Часы и загрузка</a>
+    </nav>
+  </div>
+{% if tab=='tempo' %}
+  <form class="ls-box ls-filters" action="{{ url }}"><input type="hidden" name="tab" value="tempo">
+    <label>С<input type="date" name="start" value="{{ start }}" required></label>
+    <label>По<input type="date" name="end" value="{{ end }}" required></label>
+    {{ project_select() }}
+    <label>Сотрудник<select name="author"><option value="">Все сотрудники</option>{% for name in authors %}<option value="{{ name }}" {{ 'selected' if author == name }}>{{ 'Вы' if user == name else name }}</option>{% endfor %}</select></label>
+    <label>Норма, ч/день<input type="number" step="0.01" min="0.25" max="24" value="{{ norm }}" name="norm" required></label>
+    <label>Группировка<select name="group"><option value="project">По проектам</option><option value="author" {{ 'selected' if group == 'author' }}>По сотрудникам</option></select></label>
+    <button class="ls-primary">Применить</button>
+    <button class="ls-btn" name="export" value="csv">{{ icon('download') }} CSV</button>
+  </form>
+  <section class="ls-stats">
+    <div><span>Отработано</span><strong>{{ number(total.hours) }} ч</strong></div>
+    <div><span>Норма команды</span><strong>{{ number(total.norm) }} ч</strong></div>
+    <div><span>Общая загрузка</span><strong>{{ pct(total.percent) }}</strong></div>
+    <div><span>Сверх нормы</span><strong>{{ overloaded if overloaded is not none else '—' }} из {{ count }}</strong></div>
+  </section>
+  <section class="ls-box">
+    <h2>Отработанные часы</h2>
+    <p class="ls-note">Сумма записей из журнала и Jira. Норма на человека — {{ workdays }} будн. × {{ number(norm) }} ч. В общем итоге каждый сотрудник с записями учитывается один раз. Праздники, отпуска и расписание смен в норму не входят.</p>
+    {% if not workdays %}<p class="ls-note">В периоде нет будних дней. Процент загрузки не рассчитывается.</p>{% endif %}
+    {% if groups %}
+    <div class="ls-scroll"><table>
+      <thead><tr><th>{{ 'Проект / Сотрудник' if group=='project' else 'Сотрудник / Проект' }}</th><th>Факт, ч</th><th>Норма, ч</th><th>Загрузка</th></tr></thead>
+      {% for section in groups %}
+      <tbody>
+        <tr class="ls-subtotal"><th scope="rowgroup">{{ 'Вы' if group == 'author' and section.name == user else section.name }}</th><td>{{ number(section.hours) }}</td><td>{{ number(section.norm) }}</td><td>{{ pct(section.percent) }}</td></tr>
+        {% for row in section.rows %}
+        <tr><td><a href="{{ base_path }}/projects/{{ row.pid }}/operations?start={{ start }}&end={{ end }}&author={{ row.author|urlencode }}#ops-time">{{ 'Вы' if group == 'project' and row.label == user else row.label }} {{ icon('arrow-up-right') }}</a></td><td>{{ number(row.hours) }}</td><td>{{ number(row.norm) }}</td>
+          <td><div class="ls-meter {{ 'ls-over' if row.percent and row.percent > 100 }}">
+            {% if row.percent is not none %}<span><b style="width:{{ [100,row.percent]|min }}%"></b></span>{% endif %}{{ pct(row.percent) }}
+          </div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+      <tfoot><tr><th>Всего</th><td>{{ number(total.hours) }}</td><td>{{ number(total.norm) }}</td><td>{{ pct(total.percent) }}</td></tr></tfoot>
+    </table></div>
+    {% else %}<p class="ls-empty">За этот период записей нет. Измените фильтры или добавьте время в проекте.</p>{% endif %}
+  </section>
+{% else %}
+  <section class="ls-box">
+    <header class="ls-row">
+      <nav class="ls-month">
+        <a class="ls-btn" aria-label="Предыдущий месяц" href="{{ url }}?month={{ prev }}&{{ project_q }}">{{ icon('chevron-left') }}</a>
+        <h2>{{ title }}</h2>
+        <a class="ls-btn" aria-label="Следующий месяц" href="{{ url }}?month={{ next }}&{{ project_q }}">{{ icon('chevron-right') }}</a>
+        <a class="ls-btn" href="{{ url }}?{{ project_q }}#{{ today }}">Сегодня</a>
+      </nav>
+      {% if owned %}<button class="ls-primary" id="ls-new">{{ icon('plus') }} Добавить смену</button>{% endif %}
+    </header>
+    <div class="ls-filters">
+      <form class="ls-filters" action="{{ url }}"><input type="hidden" name="month" value="{{ month }}">{{ project_select() }}<button class="ls-btn">Показать</button></form>
+      <label>Сотрудник<select id="ls-person"><option value="">Все сотрудники</option>{% for name in people %}<option value="{{ name }}">{{ 'Вы' if user == name else name }}</option>{% endfor %}</select></label>
+      <label>Прибор<select id="ls-device"><option value="">Все приборы</option>{% for key,name in devices.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
+      <label>Поиск<input type="search" id="ls-search" placeholder="Задача, ключ, прибор"></label>
+    </div>
+    <div class="ls-chips">
+      {% for type,name in [('task','Задачи'),('shift','Смены'),('booking','Брони'),('run','Сеансы'),('repair','Ремонт')] %}
+      <label class="ls-kind" data-kind="{{ type }}"><input type="checkbox" checked value="{{ type }}">{{ name }}</label>
+      {% endfor %}
+      <button id="ls-reset">Сбросить</button>
+    </div>
+    <p class="ls-note">Фильтр проекта применяется к задачам и сменам. События приборов показываются по доступу к оборудованию. Время московское.</p>
+    <div class="ls-layout">
+      <div class="ls-grid" id="ls-grid">
+        {% for name in ('Пн','Вт','Ср','Чт','Пт','Сб','Вс') %}<strong>{{ name }}</strong>{% endfor %}
+        {% for week in weeks %}{% for day in week %}
+          {% if day %}{% set stamp = month ~ '-' ~ '%02d'|format(day) %}
+            <button type="button" class="ls-day {{ 'ls-today' if stamp == today }}" data-date="{{ stamp }}"><time datetime="{{ stamp }}">{{ day }}</time><span></span></button>
+          {% else %}<div class="ls-blank"></div>{% endif %}
+        {% endfor %}{% endfor %}
+      </div>
+      <aside class="ls-agenda" aria-live="polite">
+        <h2 id="ls-date"></h2>
+        <div id="ls-events"></div>
+      </aside>
+    </div>
+  </section>
+  <section class="ls-box" id="ls-equipment">
+    <div class="ls-row"><h2>Время работы приборов</h2><a href="{{ base_path }}/equipment-reports">Отчёт по оборудованию {{ icon('arrow-up-right') }}</a></div>
+    <p class="ls-note">За {{ title|lower }}, в пределах выбранных фильтров. Сеансы считаются до завершения или текущего момента. Брони не добавляют часы работы.</p>
+    <div id="ls-usage"></div>
+  </section>
+  {% if owned %}
+  <dialog id="ls-dialog" class="ls-box">
+    <form action="{{ url }}/shifts" method="post" id="ls-editor">
+      <div class="ls-row"><h2 id="ls-title">Новая смена</h2><button type="button" aria-label="Закрыть" id="ls-close">{{ icon('x') }}</button></div>
+      <input type="hidden" name="shift">
+      <label>Проект<select name="project">{% for key,name in owned.items() %}<option value="{{ key }}" {{ 'selected' if project == key }}>{{ name }}</option>{% endfor %}</select></label>
+      <label>Сотрудник<input name="person" list="ls-people" maxlength="128" required pattern=".*\S.*" placeholder="Имя и фамилия"></label>
+      <datalist id="ls-people">{% for name in people %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+      <label>Дата<input type="date" name="day" required></label>
+      <div class="ls-row"><label>Начало<input type="time" name="start" value="09:00" required></label><label>Окончание<input type="time" name="end" value="17:00" required></label></div>
+      <div class="ls-row"><button type="submit" class="ls-primary">Сохранить</button><button type="submit" id="ls-delete" name="delete" value="1" formnovalidate>Удалить смену</button></div>
+    </form>
+  </dialog>
+  {% endif %}
+  <script type="application/json" id="ls-data" data-me="{{ user }}">{{ events|tojson }}</script>
+{% endif %}
+</div>
+{% endblock %}

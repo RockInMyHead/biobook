@@ -106,7 +106,7 @@ class JiraClient:
                f'(duedate >= "{start}" AND duedate <= "{end}") OR '
                f'({updated}) OR '
                f'(worklogDate >= "{start}" AND worklogDate <= "{end}")) ORDER BY key')
-        fields = "summary,description,assignee,status,duedate"
+        fields = "summary,description,assignee,status,created,duedate,fixVersions,components,timeoriginalestimate,timeestimate,priority"
         if self.config.cloud_id:
             return self.cloud_issues(jql, fields)
         return self.page("/rest/api/2/search", "issues",

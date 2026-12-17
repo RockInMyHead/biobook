@@ -60,6 +60,9 @@
     </div>
     {% if kind == "equipment" %}{% include "_equipment_operations.html" %}{% endif %}
     {% if kind == "reagent" %}{% include "_reagent_history.html" %}{% endif %}
+    {% if kind == "consumable" %}
+    <a class="liquid-glass rounded-2xl p-5 mb-5 block font-semibold" style="color:var(--text-accent)" href="{{ base_path }}/inventory/consumable/{{ item.id }}/movements?user={{ user|urlencode }}">Приход, списание и история →</a>
+    {% endif %}
     {% include "_inventory_print_controls.html" %}
 </div>
 {% endblock %}

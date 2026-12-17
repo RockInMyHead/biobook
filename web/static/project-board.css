@@ -364,3 +364,15 @@ body:has(#jiraDialog[open]) { overflow: hidden; }
     #taskViews button { font-size: 13px; }
     #taskHistoryList time { white-space: nowrap; }
 }
+.board-ref,.board-tags {font-size:12px;line-height:1.4;overflow-wrap:anywhere;display:block;margin:4px 0;color:var(--board-muted)}
+.board-ref {color:var(--board-accent);text-decoration:none}
+.board-ref:hover {text-decoration:underline}
+.board-search {margin:0 0 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.board-search input[type=search],.board-search select {min-width:0;max-width:100%;border-radius:10px;border:1px solid var(--glass-border);background:var(--board-card);padding:9px 12px;color:var(--text-main)}
+#taskForm label {min-width:0}
+
+#tab-tasks .board-search input[type=search]{width:min(310px,100%);margin:0}
+#tab-tasks .board-search label{display:flex;align-items:center;gap:6px;margin:0}
+#taskModal .modal-content{max-width:640px}
+#taskModal #taskForm label {color:var(--text-secondary)}
+#taskModal #taskForm .form-input {margin-bottom:0}

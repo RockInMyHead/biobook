@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Загрузка оборудования{% endblock %}
+{% block nav_subtitle %}Отчёты{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ base_path }}/static/equipment-urs.css">{% endblock %}
+{% macro hours(s) %}{{ ('%.2f'|format(s/3600)).replace('.', ',') }}{% endmacro %}
+{% macro stamp(t) %}{{ t.strftime('%d.%m.%Y %H:%M') }}{% endmacro %}
+{% block content %}
+<div class="urs">
+    <nav class="urs-links">
+        <a href="{{ base_path }}/equipment"><i data-lucide="arrow-left"></i> Приборы</a>
+        {% if not demo_mode %}
+        <a href="{{ base_path }}/lab-schedule"><i data-lucide="calendar-days"></i> Календарь</a>
+        <a href="{{ base_path }}/analytics"><i data-lucide="chart-no-axes-combined"></i> Аналитика</a>
+        {% endif %}
+    </nav>
+    <div class="urs-row urs-title">
+        <div>
+            <h1 class="font-heading">Загрузка оборудования</h1>
+            <p>Показаны все сеансы на ваших приборах и ваши сеансы на общих приборах. Время московское.</p>
+        </div>
+        <a class="urs-button" href="{{ base_path }}/equipment-reports.csv?{{ query_string }}"><i data-lucide="download"></i> Скачать часы в CSV</a>
+    </div>
+    <form method="get" class="urs-form liquid-glass urs-panel" action="{{ base_path }}/equipment-reports">
+        <label>С даты <input type="date" name="start" required value="{{ query.start }}"></label>
+        <label>По дату <input type="date" name="end" required value="{{ query.end }}"></label>
+        <label>Прибор
+            <select name="equipment"><option value="">Все приборы</option>
+                {% for key,d in devices.items() %}<option value="{{ key }}" {% if query.equipment==key %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+            </select>
+        </label>
+        <label>Оператор
+            <select name="operator"><option value="">Все операторы</option>
+                {% for name in operators %}<option value="{{ name }}" {% if query.operator==name %}selected{% endif %}>{{ 'Я' if name==user else name }}</option>{% endfor %}
+            </select>
+        </label>
+        <label>Метка
+            <select name="tag"><option value="">Все метки</option>
+                {% for name in tags %}<option {% if query.tag==name %}selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="urs-wide">Поиск по данным анализа
+            <input type="search" name="search" placeholder="Например, молекула, метод или колонка" value="{{ query.search }}">
+        </label>
+        <div class="urs-links"><button class="urs-button" type="submit">Применить</button><a href="{{ base_path }}/equipment-reports">Сбросить</a></div>
+    </form>
+    <section class="urs-stats liquid-glass urs-panel" aria-label="Итого за период">
+        <div><p>Работа на приборах</p><strong>{{ hours(total) }} ч</strong></div>
+        <div><p>Сеансы</p><strong>{{ rows|length }}</strong></div>
+        <div><p>Приборы в работе за период</p><strong>{{ summaries|selectattr('count')|list|length }} <small>из {{ summaries|length }}</small></strong></div>
+        <div><p>Ремонт своих приборов</p><strong>{{ hours(downtime) }} ч</strong></div>
+    </section>
+    <section class="urs-panel liquid-glass">
+        <div class="urs-row"><h2 class="font-heading">Часы по приборам</h2><a href="#log">Журнал событий ↓</a></div>
+        <p>Пересекающие границы сеансы учтены в пределах периода. Текущие сеансы и ремонты рассчитаны на {{ stamp(as_of) }}. На время ремонта действуют только даты и выбор прибора.</p>
+        {% for s in summaries %}
+        <div class="urs-bars">
+            <a href="{{ base_path }}/inventory/equipment/{{ s.device.id }}">{{ s.device.name }}</a>
+            <div class="urs-track"><span style="width:{{ s.seconds*100/most }}%"></span></div>
+            <b>{{ hours(s.seconds) }} ч</b>
+            <span>{% if s.downtime %}Ремонт {{ hours(s.downtime) }} ч{% elif s.count %}Сеансов {{ s.count }}{% else %}Нет сеансов{% endif %}</span>
+        </div>
+        {% else %}<p>Добавьте прибор в разделе «Оборудование».</p>{% endfor %}
+    </section>
+    <section class="urs-panel liquid-glass">
+        <h2 class="font-heading">Журнал сеансов</h2>
+        {% if rows %}
+        <div class="urs-scroll" tabindex="0" role="region" aria-label="Сеансы и результаты">
+            <table><thead><tr><th>Прибор и оператор</th><th>Время в периоде</th><th>Часы</th><th>Анализ и результат</th><th>Параметры</th><th>Метки</th></tr></thead><tbody>
+            {% for row in rows %}
+            <tr>
+                <td><a href="{{ base_path }}/inventory/equipment/{{ row.device.id }}">{{ row.device.name }}</a><small>{{ 'Я' if row.run.operator==user else row.run.operator }}</small></td>
+                <td class="urs-time">{{ stamp(row.begin) }}<small>{{ stamp(row.finish) }}{% if not row.run.finished_at %} · идёт{% endif %}</small></td>
+                <td><b>{{ hours(row.seconds) }}</b></td>
+                <td>{{ row.run.analysis or '—' }}<small>{{ row.run.result }}</small></td>
+                <td>{% for field in row.fields %}{% if field %}<small>{{ titles[loop.index0] }} · {{ field }}</small>{% endif %}{% endfor %}</td>
+                <td>{% for tag in row.tags %}<span class="urs-chip">{{ tag }}</span>{% else %}—{% endfor %}</td>
+            </tr>{% endfor %}</tbody></table>
+        </div>{% else %}<p>Сеансов по этим условиям нет. Попробуйте изменить период или убрать фильтр.</p>{% endif %}
+    </section>
+    <section id="log" class="urs-panel liquid-glass">
+        <div class="urs-row"><h2 class="font-heading">Журнал событий</h2>
+            <a href="{{ base_path }}/equipment-events.csv?{{ query_string }}">События в CSV ↓</a>
+        </div>
+        <p>Все доступные события за период по выбранным приборам, включая ошибки и ремонты. Фильтры сеансов здесь не действуют.</p>
+        {% for event in events %}
+        <div class="urs-event">
+            <time>{{ event.created[8:10] }}.{{ event.created[5:7] }}.{{ event.created[:4] }} {{ event.created[11:19] }}</time>
+            <div><b {% if event.kind=='Ошибка прибора' %}class="urs-fault"{% endif %}>{{ event.kind }}</b>
+                <small><a href="{{ base_path }}/inventory/equipment/{{ event.equipment_id }}">{{ devices[event.equipment_id].name }}</a> · {{ 'Я' if event.actor==user else event.actor }}</small>
+            </div>
+            <div>{{ event.message }}{% if event.kind=='Ошибка прибора' and event.operator %}<small>Оператор · {{ 'Я' if event.operator==user else event.operator }} · {{ 'уведомление прочитано' if event.read_at else 'уведомление в журнале' }}</small>{% endif %}</div>
+        </div>
+        {% else %}<p>За выбранный период событий нет.</p>{% endfor %}
+    </section>
+</div>
+{% endblock %}

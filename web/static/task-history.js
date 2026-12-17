@@ -47,7 +47,7 @@ const taskHistory = (() => {
         time.textContent = formatter.format(new Date(event.changed_at));
         byline.append(actor, ' · ', time);
         if (event.from_column && event.source !== 'board') {
-            byline.append(event.source === 'jira_file' ? ' · Файл Jira' : ' · Jira API');
+            byline.append(event.source === 'repair' ? ' · Ремонт' : event.source === 'demo' ? ' · Пример' : event.source === 'jira_file' ? ' · Файл Jira' : ' · Jira API');
         }
         row.append(change, byline);
         return row;

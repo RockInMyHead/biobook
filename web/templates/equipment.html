@@ -239,7 +239,12 @@
 <div class="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 gap-4">
     <div>
         <h1 class="text-4xl md:text-5xl font-heading tracking-tight mb-2">Оборудование <span class="shiny-text">лаборатории</span></h1>
-        <p class="text-sm" style="color: var(--text-muted);">Оборудование ваше и ваших друзей. Можно бронировать и выстраивать очередь.</p>
+        <p class="text-sm" style="color: var(--text-muted);">Откройте карточку прибора, чтобы начать сеанс или сообщить о поломке.</p>
+        <nav class="mt-4 flex flex-wrap gap-4 text-sm" style="color:var(--text-accent)">
+            <a href="{{ base_path }}/equipment-reports" class="inline-flex items-center gap-2"><i data-lucide="chart-column" class="w-4 h-4"></i>Загрузка и часы</a>
+            <a href="{{ base_path }}/equipment-reports#log" class="inline-flex items-center gap-2"><i data-lucide="history" class="w-4 h-4"></i>Журнал событий</a>
+            <a href="{{ base_path }}/lab-schedule" class="inline-flex items-center gap-2"><i data-lucide="calendar" class="w-4 h-4"></i>Календарь</a>
+        </nav>
     </div>
     <button onclick="openAddEquipModal()" class="font-bold py-3 px-6 rounded-full transition-colors flex items-center gap-2 whitespace-nowrap" style="background: var(--primary); color: var(--primary-fg);" onmouseover="this.style.background='var(--primary-hover)'" onmouseout="this.style.background='var(--primary)'">
         <i data-lucide="plus" class="w-5 h-5"></i>
@@ -386,10 +391,10 @@
                    style="border-color: var(--glass-border); color: var(--text-accent);" aria-label="QR-код для {{ equip.name }}">
                     <i data-lucide="qr-code" class="w-4 h-4 shrink-0" aria-hidden="true"></i> QR-код
                 </a>
-                <button onclick="openBookModal('{{ equip.id }}', '{{ equip.name }}')" class="flex-1 text-xs font-bold py-2.5 px-4 rounded-full transition-colors" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;" onmouseover="this.style.background='var(--primary-hover)'" onmouseout="this.style.background='var(--primary)'">
+                <button data-name="{{ equip.name }}" onclick="openBookModal('{{ equip.id }}', this.dataset.name)" class="flex-1 text-xs font-bold py-2.5 px-4 rounded-full transition-colors" style="background: var(--primary); color: var(--primary-fg); border: none; cursor: pointer;" onmouseover="this.style.background='var(--primary-hover)'" onmouseout="this.style.background='var(--primary)'">
                     <i data-lucide="calendar-plus" class="w-3.5 h-3.5 inline mr-1"></i> Забронировать
                 </button>
-                <button onclick="viewBookings('{{ equip.id }}', '{{ equip.name }}', '{{ equip.owner_id }}')" class="flex-1 text-xs py-2.5 px-4 rounded-full transition-colors" style="background: transparent; border: 1px solid var(--glass-border); color: var(--text-secondary); cursor: pointer;" onmouseover="this.style.borderColor='var(--text-muted)'" onmouseout="this.style.borderColor='var(--glass-border)'">
+                <button data-name="{{ equip.name }}" data-user="{{ equip.owner_id }}" onclick="viewBookings('{{ equip.id }}', this.dataset.name, this.dataset.user)" class="flex-1 text-xs py-2.5 px-4 rounded-full transition-colors" style="background: transparent; border: 1px solid var(--glass-border); color: var(--text-secondary); cursor: pointer;" onmouseover="this.style.borderColor='var(--text-muted)'" onmouseout="this.style.borderColor='var(--glass-border)'">
                     <i data-lucide="list" class="w-3.5 h-3.5 inline mr-1"></i> Все брони
                 </button>
                 {% if equip.owner_id == user %}
@@ -536,7 +541,7 @@
         });
         const data = await resp.json();
         if (data.ok) location.reload();
-        else alert('Ошибка: ' + (data.error || 'неизвестная'));
+        else alert(data.detail || data.error || 'Не удалось удалить прибор.');
     }
 
     // ── Book equipment ──

@@ -3,7 +3,7 @@ import csv
 import io
 import json
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from services.jira import JiraError, valid_issue_key
 
@@ -15,6 +15,14 @@ _HEADERS = {
     "title": ("Название", "summary", "title", "тема", "заголовок", "название задачи"),
     "assignee": ("Исполнитель", "assignee", "ответственный"),
     "status": ("Статус", "status", "состояние"),
+}
+_EXTRAS = {
+    "created": ("created", "создано", "дата создания"),
+    "fixVersions": ("fix version/s", "fix version", "версия", "версия исправления"),
+    "components": ("component/s", "component", "категория", "компонент"),
+    "timeoriginalestimate": ("original estimate", "оценка, с", "timeoriginalestimate"),
+    "timeestimate": ("remaining estimate", "остаток, с", "timeestimate"),
+    "priority": ("priority", "приоритет"),
 }
 _STATUS_MAP = {
     alias: status
@@ -41,6 +49,7 @@ class Issue:
     assignee: str
     status: str
     error: str = ""
+    planning: dict = field(default_factory=dict)
 
     def failure(self, reason):
         return {"row": self.row, "key": self.key[:80], "title": self.title[:160], "reason": reason}
@@ -60,6 +69,8 @@ def _csv_rows(text):
             if len(matches) != 1:
                 raise JiraError(f'В CSV нужен один столбец «{names[0]}».')
             indices[field] = matches[0]
+        optional = {name:[i for i, header in enumerate(headers) if header in aliases]
+                    for name, aliases in _EXTRAS.items()}
         while True:
             number = reader.line_num + 1
             cells = next(reader, None)
@@ -69,7 +80,24 @@ def _csv_rows(text):
                 continue
             values = {name: cells[i] if i < len(cells) else "" for name, i in indices.items()}
             reason = "" if len(cells) == len(headers) else "Число полей не совпадает с заголовком CSV."
-            yield Issue(number, **values, error=reason)
+            planning = {}
+            for name, positions in optional.items():
+                supplied = [cells[i].strip() for i in positions if i < len(cells) and cells[i].strip()]
+                if not supplied:
+                    continue
+                value = supplied[0]
+                if name in ("timeoriginalestimate", "timeestimate"):
+                    if len(value) > 9 or not value.isdecimal() or int(value) > 360000000:
+                        reason = reason or "Укажите оценку времени в секундах от 0 до 360000000."
+                    else:
+                        planning[name] = int(value)
+                elif name in ("fixVersions", "components"):
+                    planning[name] = [{"name":v} for v in supplied]
+                elif name == "priority":
+                    planning[name] = {"name":value}
+                else:
+                    planning[name] = value
+            yield Issue(number, **values, error=reason, planning=planning)
     except csv.Error as exc:
         raise JiraError(f"Ошибка CSV около строки {reader.line_num}. Проверьте кавычки и длину полей.") from exc
 
@@ -103,7 +131,8 @@ def _json_rows(text):
                 key_name = _clean(category.get("key"))
                 status = {"new": "Открыто", "indeterminate": "В работе", "done": "Завершено"}.get(key_name, status)
         yield Issue(index, key, fields.get("summary", fields.get("title")), assignee, status,
-                    "" if "assignee" in fields else "Нет поля assignee. Для задачи без исполнителя укажите null.")
+                    "" if "assignee" in fields else "Нет поля assignee. Для задачи без исполнителя укажите null.",
+                    planning={k: fields[k] for k in _EXTRAS if k in fields})
 
 
 def _clean(value):
@@ -170,3 +199,7 @@ def read_issues(filename: str, content: bytes) -> list[Issue]:
             another = numbers[1] if numbers[0] == issue.row else numbers[0]
             issue.error = f"Ключ повторяется в записи № {another}. Оставьте одну задачу с этим ключом."
     return rows
+
+
+def canonical_status(value):
+    return _STATUS_MAP.get(_norm(_clean(value)))

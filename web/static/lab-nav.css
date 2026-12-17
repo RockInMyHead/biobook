@@ -1,0 +1,7 @@
+.lab-links,.lab-examples{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 24px;font-size:13px;font-weight:550}
+.lab-links a{display:flex;gap:7px;align-items:center;padding:10px 13px;border:1px solid var(--glass-border);background:var(--glass-bg);border-radius:11px;color:var(--text-secondary);text-decoration:none}
+.lab-links a:hover,.lab-links a[aria-current]{background:var(--status-active-bg);color:var(--text-accent);border-color:var(--status-active-border)}
+.lab-links svg{width:16px;height:16px}
+.lab-examples{justify-content:space-between;gap:14px;background:var(--status-active-bg);color:var(--text-secondary);border-radius:16px;padding:18px 22px;font-weight:400}
+.lab-examples button,.lab-examples a{color:var(--text-accent);font-weight:600}
+@media(max-width:640px){.lab-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.lab-links a{font-size:12px;padding:9px 5px;line-height:1.2;min-height:42px}.lab-links a:last-child{grid-column:span 2;justify-content:center}.lab-links svg{flex:none}.lab-examples{padding:14px}}

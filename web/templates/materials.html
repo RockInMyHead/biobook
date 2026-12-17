@@ -225,6 +225,7 @@
                 <tr role="row" class="border-b transition-colors" style="border-color: var(--table-border-light);" data-category="{{ c.category }}">
                     <td role="cell" class="py-3 pr-4">
                         <div class="font-semibold" style="color: var(--text-main);">{{ c.name }}</div>
+                        <a class="text-xs inline-block py-2" style="color: var(--text-accent);" href="{{ base_path }}/inventory/consumable/{{ c.id }}/movements?user={{ user|urlencode }}">Приход и списание →</a>
                     </td>
                     <td role="cell" data-label="Категория" class="py-3 pr-4" style="color: var(--text-secondary);">{{ c.category }}</td>
                     <td role="cell" data-label="Остаток" class="py-3 pr-4 {% if c_low %}font-semibold{% endif %}" style="{% if c_low %}color: var(--low-stock-text);{% else %}color: var(--text-secondary);{% endif %}">
@@ -381,10 +382,11 @@
             <input id="ec_supplier" class="form-input" placeholder="Поставщик" />
             <input id="ec_comment" class="form-input md:col-span-2" placeholder="Комментарий" />
             <div class="grid grid-cols-3 gap-3 md:col-span-2">
-                <input id="ec_amount" class="form-input" placeholder="Остаток" />
+                <input id="ec_amount" class="form-input" placeholder="Остаток" readonly title="Для изменения остатка откройте «Приход и списание»" />
                 <input id="ec_min" class="form-input" placeholder="Мин. остаток" />
                 <input id="ec_unit" class="form-input" placeholder="Ед. (шт/пар)" value="шт" />
             </div>
+            <a id="ec_ledger" class="text-sm md:col-span-2" style="color:var(--text-accent)">Приход, списание и история →</a>
         </div>
         <div class="mt-6">
             <button type="button" onclick="saveEditConsumable()" class="w-full font-bold py-3 rounded-full transition-colors" style="background: var(--primary); color: var(--primary-fg);" onmouseover="this.style.background='var(--primary-hover)'" onmouseout="this.style.background='var(--primary)'">Сохранить</button>
@@ -567,7 +569,7 @@
     }
 
     async function deleteConsumable(id){
-        if(!confirm('Удалить расходник?')) return;
+        if(!confirm('Удалить расходник вместе с историей движения?')) return;
         await fetch(`{{ base_path }}/api/consumables/${id}`, { method:'DELETE' });
         location.href = '{{ base_path }}/reagents?user={{ user }}&tab=consumables';
     }
@@ -584,7 +586,12 @@
             location: document.getElementById('c_location').value,
             comment: document.getElementById('c_comment').value,
         };
-        await fetch('{{ base_path }}/api/consumables', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        const response = await fetch('{{ base_path }}/api/consumables', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            alert(result.detail || 'Не удалось сохранить расходник.');
+            return;
+        }
         closeConsumableModal();
         location.href = '{{ base_path }}/reagents?user={{ user }}&tab=consumables';
     }
@@ -602,6 +609,8 @@
         document.getElementById('ec_name').value = c.name;
         document.getElementById('ec_category').value = c.category;
         document.getElementById('ec_amount').value = c.amount;
+        document.getElementById('ec_amount').readOnly = /^[0-9]{1,16}([.,][0-9]{1,8})?$/.test(c.amount || "0");
+        document.getElementById('ec_ledger').href = `{{ base_path }}/inventory/consumable/${encodeURIComponent(id)}/movements`;
         document.getElementById('ec_min').value = c.min_amount;
         document.getElementById('ec_unit').value = c.unit;
         document.getElementById('ec_location').value = c.location;
@@ -622,7 +631,12 @@
             location: document.getElementById('ec_location').value,
             comment: document.getElementById('ec_comment').value,
         };
-        await fetch(`{{ base_path }}/api/consumables/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const response = await fetch(`{{ base_path }}/api/consumables/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            alert(result.detail || 'Не удалось сохранить расходник.');
+            return;
+        }
         closeEditConsumableModal();
         location.href = '{{ base_path }}/reagents?user={{ user }}&tab=consumables';
     }

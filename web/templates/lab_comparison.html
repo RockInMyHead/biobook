@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Сравнение экспериментов{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ base_path }}/static/lab-comparison.css">
+{% endblock %}
+{% block content %}
+{% set page=base_path ~ "/lab-comparison" %}
+<article class="lc">
+  <nav><a href="{{ base_path }}/dashboard?user={{ user|urlencode }}">Эксперименты</a> <span> / </span>
+    <a href="{{ base_path }}/analytics?user={{ user|urlencode }}">Аналитика</a></nav>
+  <h1>Сравнение экспериментов</h1>
+  <p>Выберите таблицы этапов или CSV с одинаковыми названиями столбцов и единицами измерения.</p>
+  {% if error %}<p role="alert" class="lc-alert">{{ error }}</p>{% endif %}
+  {% if imported %}<p class="lc-notice" role="status">Бланк добавлен. <a href="{{ base_path }}/export-template?user={{ user|urlencode }}&tpl_id={{ template|urlencode }}">Открыть в редакторе</a></p>{% endif %}
+  <div class="lc-grid">
+    <aside>
+      <form class="lc-panel" id="lc-sources" action="{{ page }}" method="get">
+        <h2>Источники <span class="lc-pill">{{ ids|length }} из 8</span></h2>
+        <input type="hidden" name="user" value="{{ user }}">
+        <input type="hidden" name="choose" value="1">
+        <div class="lc-sources">
+          {% for key, entry in options.items() %}
+          <label>
+            <input type="checkbox" name="source" value="{{ key }}" {% if key in ids %}checked{% endif %}>
+            <span>{{ entry.exp.name }}<small>{{ entry.label }}</small></span>
+          </label>
+          {% else %}<p>Добавьте таблицы или прикрепите CSV к двум экспериментам в журнале.</p>{% endfor %}
+        </div>
+        <p class="lc-note">По одному источнику на эксперимент. Первая строка содержит заголовки.</p>
+        <button type="submit" class="lc-action lc-primary" {% if not options %}disabled{% endif %}>Сравнить</button>
+      </form>
+      <details class="lc-panel lc-upload"{% if not options %} open{% endif %}>
+        <summary>Загрузить шаблон DOCX</summary>
+        <p class="lc-note">Импортируем текст и таблицы до 2 МБ без картинок и оформления. Используйте поля {% raw %}{{results}} и {{materials}}{% endraw %} или добавьте их в редакторе.</p>
+        <form method="post" enctype="multipart/form-data" action="{{ page }}/template">
+          <input type="file" name="file" accept=".docx" required aria-label="Шаблон DOCX">
+          <button type="submit" class="lc-action">Добавить бланк</button>
+        </form>
+        <a href="{{ base_path }}/export-template?user={{ user|urlencode }}">Редактор шаблонов</a>
+      </details>
+    </aside>
+    <form class="lc-results" method="get" action="{{ page }}">
+      <input type="hidden" name="user" value="{{ user }}">
+      {% for key in ids %}<input type="hidden" name="source" value="{{ key }}">{% endfor %}
+      {% if metrics %}
+      <section class="lc-panel">
+        <div class="lc-top">
+          <label>Показатель
+          <select name="metric" onchange="this.form.submit()">
+            {% for h in metrics %}<option value="{{ h }}"{% if h == metric %} selected{% endif %}>{{ h }}</option>{% endfor %}
+          </select></label>
+          <noscript><button class="lc-action">Рассчитать</button></noscript>
+          <div class="lc-counts">Серии <strong>{{ series|length }}</strong> Измерения <strong>{{ total }}</strong></div>
+        </div>
+        {% if series %}
+        <div class="lc-chart" aria-label="Диапазоны измерений и средние">
+          {% for s in series %}
+          <div class="lc-line">
+            <b>{{ s.exp.name }}</b>
+            <div class="lc-track" aria-hidden="true">
+              <div style="left:{{ s.left }}%; width:{{ s.width }}%"></div>
+              <i style="left:{{ s.center }}%"></i>
+            </div>
+            <strong>{{ s.mean }}</strong>
+          </div>
+          {% endfor %}
+          <div class="lc-line lc-axis"><span></span><div><span>{{ lo }}</span><span>{{ hi }}</span></div></div>
+        </div>
+        <div class="lc-legend"><span>Среднее</span><span>Минимум и максимум</span></div>
+        {% endif %}
+      </section>
+      {% endif %}
+      {% if series %}
+      <section class="lc-panel">
+        <h2>Результаты <span class="lc-metric">{{ metric }}</span></h2>
+        <div class="lc-table" tabindex="0" role="region" aria-label="Статистика по экспериментам">
+        <table>
+          <thead><tr><th>Эксперимент</th><th>Повторы</th><th>Среднее</th><th>s</th><th>Мин.</th><th>Макс.</th><th>Δ</th></tr></thead>
+          <tbody>{% for s in series %}
+          <tr>
+            <th scope="row"><a href="{{ base_path }}/experiment/{{ user|urlencode }}/{{ s.exp.id|urlencode }}{% if s.node %}/node/{{ s.node|urlencode }}{% endif %}">{{ s.exp.name }}</a></th>
+            <td>{{ s.n }}</td><td><strong>{{ s.mean }}</strong></td><td>{{ s.sd }}</td><td>{{ s.minimum }}</td><td>{{ s.maximum }}</td>
+            <td>{{ "База" if loop.first else s.delta }}</td>
+          </tr>{% endfor %}</tbody>
+        </table>
+        </div>
+        <p class="lc-note">s — выборочное стандартное отклонение при двух и более измерениях. Δ — разница средних относительно первой серии.</p>
+        <details class="lc-materials">
+          <summary>Реактивы и поставщики</summary>
+          {% for s in series %}<p><b>{{ s.exp.name }}</b><br>{{ s.materials|join("; ") or "Реактивы не указаны" }}</p>{% endfor %}
+          {% if inventory %}
+          <label>Указать дополнительный реактив без списания
+            <select name="reagent">
+              <option value="">Только из записей экспериментов</option>
+              {% for key, name in inventory.items() %}<option value="{{ key }}"{% if key == reagent %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </label>
+          {% endif %}
+        </details>
+        <div class="lc-export">
+          <label>Шаблон отчёта
+          <select name="template">
+            <option value="">Сводка и материалы</option>
+            {% for tpl in templates_list %}<option value="{{ tpl.id }}"{% if tpl.id == template %} selected{% endif %}>{{ tpl.name }}</option>{% endfor %}
+          </select></label>
+          <button class="lc-action" type="submit" name="format" value="csv"><i data-lucide="download"></i> CSV</button>
+          <button class="lc-action lc-primary" type="submit" name="format" value="docx"><i data-lucide="file-text"></i> Отчёт DOCX</button>
+        </div>
+      </section>
+      {% elif not metrics %}
+      <section class="lc-panel"><h2>Как подготовить данные</h2>
+        <p>В «Результатах» добавьте в каждый эксперимент таблицу с одинаковым заголовком, например «Масса, г». В каждой строке запишите одно измерение. Подойдут и файлы CSV в UTF-8 до 2 МБ.</p>
+        <a href="{{ base_path }}/dashboard?user={{ user|urlencode }}">К экспериментам →</a>
+      </section>
+      {% endif %}
+    </form>
+  </div>
+</article>
+{% endblock %}

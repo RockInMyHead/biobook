@@ -46,6 +46,7 @@ main_pid=$(systemctl show -p MainPID --value biobook)
 service_python=$(systemctl show -p ExecStart --value biobook-demo | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
 [[ $service_python =~ ^/[a-zA-Z0-9_./-]+/python[0-9.]*$ && -x $service_python ]]
 [[ $(uname -m) == x86_64 ]]
+"$service_python" -I -B -c 'import bs4,docx'
 install -d -m 0755 /opt/biobook-demo-releases
 install -d -m 0700 /var/backups/biobook-demo
 available=$(df -Pk /opt/biobook-demo-releases | awk 'END {print $4}')

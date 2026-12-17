@@ -332,6 +332,9 @@
         <a class="tab-btn inline-flex items-center gap-1.5" href="{{ base_path }}/projects/{{ current_project.id }}/operations">
             <i data-lucide="calendar-days" class="w-4 h-4" aria-hidden="true"></i> Календарь и часы
         </a>
+        <a class="tab-btn inline-flex items-center gap-1.5" href="{{ base_path }}/analytics?project={{ current_project.id }}">
+            <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Отчёты проекта
+        </a>
         <button class="tab-btn" data-tab="gantt" onclick="switchTab('gantt')">
             <i data-lucide="bar-chart-3" class="w-4 h-4 inline-block mr-1.5"></i>Гант
         </button>
@@ -464,6 +467,8 @@
                     <label for="taskAssignee" class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Ответственный</label>
                     <select id="taskAssignee" class="form-input">
                         <option value="">Не назначен</option>
+                        {% if current_project.user_id not in project_members %}<option value="{{ current_project.user_id }}">{{ "Я" if current_project.user_id==user else current_project.user_id }}</option>{% endif %}
+                        {% for m in report_assignees if m not in project_members and m!=current_project.user_id %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
                         {% for m in project_members %}
                         <option value="{{ m }}">{{ member_names.get(m) or m }}{% if m == user %} (вы){% endif %}</option>
                         {% endfor %}
@@ -494,6 +499,17 @@
                     <input id="taskEnd" type="date" class="form-input" />
                 </div>
             </div>
+            <div class="grid grid-cols-2 gap-3">
+                <label class="text-sm">Версия<input id="taskRelease" class="form-input" maxlength="200" placeholder="Например, серия 01"></label>
+                <label class="text-sm">Категория<input id="taskCategory" class="form-input" maxlength="200" placeholder="Измерения"></label>
+                <label class="text-sm">Исходная оценка, ч<input id="taskEstimate" type="number" step="any" min="0" max="100000" class="form-input" placeholder="Нет оценки"></label>
+                <label class="text-sm">Остаток, ч<input id="taskRemaining" type="number" step="any" min="0" max="100000" class="form-input" placeholder="Автоматически"></label>
+                <label class="text-sm">Эксперимент<select id="taskExperiment" class="form-input"><option value="">Не выбран</option>
+                {% for key,value in linked_experiments.items() %}<option value="{{ key }}">{{ value }}</option>{% endfor %}</select></label>
+                <label class="text-sm">Прибор<select id="taskInstrument" class="form-input"><option value="">Не выбран</option>
+                {% for key,value in linked_instruments.items() %}<option value="{{ key }}">{{ value }}</option>{% endfor %}</select></label>
+            </div>
+            <p class="text-xs" style="color:var(--text-muted)">Оставьте остаток пустым, чтобы вычитать часы из плана автоматически. Время округляется до минуты.</p>
             <p id="taskSaveError" role="alert" class="text-sm" style="color:var(--low-stock-text)" hidden></p>
             <div class="flex gap-3 pt-2">
                 <button id="taskDeleteBtn" onclick="deleteTask()" class="px-5 py-2.5 rounded-full text-sm border" style="display:none; border-color: var(--glass-border); color: #ef4444;">Удалить</button>
@@ -857,12 +873,28 @@ async function createProject() {
 // ── Task Modal ──
 let editingTaskId = null;
 
+function loadPlanning(task) {
+    document.getElementById('taskRelease').value=task.release_name || '';
+    document.getElementById('taskCategory').value=task.category || '';
+    for(const [id,val] of [['taskEstimate',task.estimate_minutes],['taskRemaining',task.remaining_minutes]]) {
+        document.getElementById(id).value=val==null?'':(val/60).toFixed(4).replace(/\.?0+$/,'');
+    }
+    for(const [id,val] of [['taskExperiment',task.experiment_ref],['taskInstrument',task.instrument_ref]]) {
+        const select=document.getElementById(id);
+        select.querySelector('[data-restricted]')?.remove();
+        if(val && !Array.from(select.options).some(o=>o.value===val)) {
+            const opt=new Option('Нет доступа',val);opt.dataset.restricted='1';select.add(opt);
+        }
+        select.value=val||'';
+    }
+}
 function openTaskModal(status = 'Открыто') {
     document.getElementById('taskSaveError').hidden = true;
     editingTaskId = null;
     taskHistory.reset();
     document.getElementById('taskModalTitle').textContent = 'Новая задача';
     document.getElementById('taskSubtitle').textContent = 'Создайте задачу для участников проекта';
+    loadPlanning({});
     document.getElementById('taskId').value = '';
     document.getElementById('taskTitle').value = '';
     document.getElementById('taskDesc').value = '';
@@ -907,6 +939,7 @@ async function editTask(taskId) {
         if (!task) throw new Error();
         document.getElementById('taskModalTitle').textContent = task.jira_key || 'Задача';
         subtitle.textContent = task.title;
+        loadPlanning(task);
         document.getElementById('taskTitle').value = task.title || '';
         document.getElementById('taskDesc').value = task.description || '';
         setTaskAssignee(task.assignee || '');
@@ -942,9 +975,19 @@ async function saveTask() {
         document.getElementById('taskTitle').focus();
         return;
     }
+    const minutes = id => {
+        const input = document.getElementById(id);
+        return input.value === '' ? null : Math.round(input.valueAsNumber * 60);
+    };
+    if (!['taskEstimate','taskRemaining'].every(id=>document.getElementById(id).reportValidity())) return;
     const body = {
         user: USER,
         title,
+        estimate_minutes: minutes('taskEstimate'), remaining_minutes: minutes('taskRemaining'),
+        category: document.getElementById('taskCategory').value,
+        release_name: document.getElementById('taskRelease').value,
+        experiment_ref: document.getElementById('taskExperiment').value,
+        instrument_ref: document.getElementById('taskInstrument').value,
         description: document.getElementById('taskDesc').value.trim(),
         assignee: document.getElementById('taskAssignee').value,
         priority: document.getElementById('taskPriority').value,
@@ -1178,6 +1221,14 @@ document.querySelectorAll('.status-pill').forEach(btn => {
     });
 });
 
+document.addEventListener('DOMContentLoaded', () => {
+    const target=new URL(location.href);
+    const task=target.searchParams.get('task');
+    if (PROJECT_ID && task) {
+        target.searchParams.delete('task'); history.replaceState(null,'',target);
+        editTask(task);
+    }
+});
 // ── Init Lucide in modals ──
 document.addEventListener('DOMContentLoaded', function() {
     function tryLucide() {

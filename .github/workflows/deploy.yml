@@ -145,6 +145,23 @@ jobs:
           [[ "$status" == "200 $site/demo/dashboard?user=demo-"* ]]
           awk '$3 == "/demo" && $4 == "TRUE" && $6 == "biobook_demo_sid" {found=1} END{exit !found}' "$jar"
           echo DEMO_GUEST_OK
+          probe() {
+            curl -fsSL --max-time 25 -b "$jar" "$site/demo/$1" -o "$RUNNER_TEMP/fixture"
+            grep -Fq "$2" "$RUNNER_TEMP/fixture"
+          }
+          for report in flow control groups pie resolution since recent age balance tracking load release; do
+            probe "analytics?report=$report" 'id="ar-data"'
+          done
+          probe 'analytics?report=tracking&export=csv' 'LAB-102'
+          echo DEMO_ANALYTICS_12_CSV_OK
+          probe 'lab-schedule' 'id="ls-data"'
+          probe 'lab-schedule?tab=tempo' 'Отработанные часы'
+          probe 'equipment-reports' 'Спектрофотометр СФ-01'
+          probe 'equipment-events.csv' 'Ошибка прибора'
+          probe 'lab-comparison' '10,00'
+          curl -fsSL --max-time 25 -b "$jar" "$site/demo/lab-comparison?format=docx" -o "$RUNNER_TEMP/series.docx"
+          python3 -c 'import sys,zipfile; s=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); assert "10,00" in s and "0,20" in s' "$RUNNER_TEMP/series.docx"
+          echo DEMO_LAB_DOCX_OK
           curl -fsS --max-time 75 -b "$jar" -H "Origin: $site" -H 'Content-Type: application/json' --data '{"code":"print(6 * 7)"}' "$site/demo/api/kernel/execute" |
             python3 -c 'import json,sys; r=json.load(sys.stdin); assert not r["error"] and r["output"].strip()=="42" and r["compute_unit"]["id"]=="wasi"'
           echo DEMO_PYTHON_OK

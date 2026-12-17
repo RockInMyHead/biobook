@@ -6,11 +6,24 @@
     const error = document.getElementById('boardError');
     const filterKey = JSON.stringify(['myTasks', BASE_PATH, USER, PROJECT_ID]);
 
+    const query = document.getElementById('boardQuery');
+    const category = document.getElementById('boardCategory');
+    const version = document.getElementById('boardVersion');
+    const urgent = document.getElementById('boardUrgent');
+    for (const [select,field] of [[category,'category'],[version,'version']]) {
+        const values = new Set([...board.querySelectorAll('.task-card')].map(card => card.dataset[field]).filter(Boolean));
+        for (const v of [...values].sort()) select.add(new Option(v,v));
+    }
+    for (const el of [query, category, version, urgent]) el.addEventListener('input',updateBoard);
     function updateBoard() {
         for (const column of columns) {
             let count = 0;
             for (const card of column.querySelectorAll('.task-card')) {
-                card.hidden = mine.checked && card.dataset.assignee !== USER;
+                card.hidden = (mine.checked && card.dataset.assignee !== USER)
+                    || (urgent.checked && card.dataset.priority !== 'Высокий')
+                    || (category.value && card.dataset.category !== category.value)
+                    || (version.value && card.dataset.version !== version.value)
+                    || !card.textContent.toLowerCase().includes(query.value.trim().toLowerCase());
                 if (!card.hidden) count++;
             }
             column.querySelector('.board-count').textContent = count;

@@ -13,6 +13,12 @@
         <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>Новая задача
     </button>
 </div>
+<div class="board-search">
+    <input id="boardQuery" type="search" placeholder="Ключ или название" aria-label="Поиск по доске">
+    <select id="boardCategory" aria-label="Категория"><option value="">Все категории</option></select>
+    <select id="boardVersion" aria-label="Версия"><option value="">Все версии</option></select>
+    <label><input id="boardUrgent" type="checkbox"> Внеочередные работы</label>
+</div>
 <p id="boardError" role="alert" hidden></p>
 <p id="boardFeedback" class="sr-only" role="status"></p>
 <div id="kanbanBoard" aria-label="Доска задач" role="region">
@@ -26,7 +32,7 @@
             {% for task in board_tasks[status] %}
             {% set key = jira_links.get(task.id) %}
             {% set name = member_names.get(task.assignee) or task.assignee or 'Не назначен' %}
-            <article draggable="true" class="task-card" data-task-id="{{ task.id }}" data-assignee="{{ task.assignee or '' }}">
+            <article data-category="{{ task.category or '' }}" data-version="{{ task.release_name or '' }}" data-priority="{{ task.priority or '' }}" draggable="true" class="task-card" data-task-id="{{ task.id }}" data-assignee="{{ task.assignee or '' }}">
                 <span class="board-key{% if not key %} unlinked{% endif %}">{{ key or 'Без Jira' }}</span>
                 <button type="button" class="board-title">{{ task.title }}</button>
                 <div class="board-assignee" title="{{ task.assignee or name }}">
@@ -47,6 +53,9 @@
                     {% endif %}
                 </div>
                 {% endif %}
+                {% if task.category or task.release_name %}<div class="board-tags">{{ [task.category,task.release_name]|select|join(' · ') }}</div>{% endif %}
+                {% if task.experiment_ref in linked_experiments %}<a class="board-ref" href="{{ base_path }}/experiment/{{ user|urlencode }}/{{ task.experiment_ref }}?viewing_user={{ user|urlencode }}">{{ linked_experiments[task.experiment_ref] }} ↗</a>{% endif %}
+                {% if task.instrument_ref in linked_instruments %}<a class="board-ref" href="{{ base_path }}/inventory/equipment/{{ task.instrument_ref }}">{{ linked_instruments[task.instrument_ref] }} ↗</a>{% endif %}
                 <label class="board-move" title="Переместить задачу">
                     <i data-lucide="arrow-right-left" class="w-4 h-4" aria-hidden="true"></i>
                     <select aria-label="Переместить задачу «{{ task.title }}»">

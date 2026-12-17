@@ -1,11 +1,27 @@
 {% set run = operations.run %}
 {% set repair = operations.repair %}
 {% set service_path = base_path ~ '/inventory/equipment/' ~ item.id %}
+{% set run_labels, issue = equipment_card_info(operations, user) %}
+{% macro parameters(d) %}
+    {% if d %}
+    <div class="my-2 flex flex-wrap gap-2 text-sm" style="overflow-wrap:anywhere;color:var(--text-secondary)">
+        {% for label, value in [('Молекула', d.molecule), ('Методика', d.protocol), ('Колонка', d.column_name), ('Метод', d.method), ('Метки', d.tags)] if value %}
+        <span class="rounded-xl px-2 py-1" style="background:var(--glass-hover)">{{ label }} · {{ value }}</span>
+        {% endfor %}
+    </div>
+    {% endif %}
+{% endmacro %}
+<nav class="flex flex-wrap gap-4 mb-5 text-sm" style="color:var(--text-accent)">
+    <a href="{{ base_path }}/equipment-reports?equipment={{ item.id }}">Часы и метки</a>
+    <a href="{{ base_path }}/equipment-reports?equipment={{ item.id }}#log">Журнал событий</a>
+    <a href="#repair">Ремонт</a>
+</nav>
 <section class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="equipment-session">
     <h2 id="equipment-session" class="font-heading text-xl mb-2">Работа на приборе</h2>
     {% if run %}
-        <p class="text-sm mb-3">Занят: {{ run.operator }} с {{ run.started_at[11:16] }} МСК, {{ run.started_at[:10] }}</p>
+        <p class="text-sm mb-3">Оператор · {{ 'Я' if run.operator == user else run.operator }} · с {{ run.started_at[11:16] }} МСК, {{ run.started_at[:10] }}</p>
         {% if run.operator == user %}
+        {{ parameters(run_labels.get(run.id)) }}
         <form method="post" action="{{ service_path }}/runs/{{ run.id }}/finish" class="grid gap-3">
             <label>Данные анализа <textarea name="analysis" maxlength="2000" rows="2" class="form-input w-full">{{ run.analysis }}</textarea></label>
             <label>Результат анализа <textarea name="result" maxlength="4000" rows="3" class="form-input w-full"></textarea></label>
@@ -16,7 +32,15 @@
     {% elif item.status == 'available' %}
         <form method="post" action="{{ service_path }}/runs/start" class="grid gap-3">
             <label>Данные анализа <textarea name="analysis" maxlength="2000" rows="2" class="form-input w-full"
-                   placeholder="Образец, метод или номер анализа"></textarea></label>
+                   placeholder="Название или номер анализа"></textarea></label>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.75rem">
+                <label>Молекула <input name="molecule" maxlength="150" class="form-input w-full" placeholder="Название или код"></label>
+                <label>Методика <input name="protocol" maxlength="150" class="form-input w-full" placeholder="Номер документа"></label>
+                <label>Колонка <input name="column_name" maxlength="150" class="form-input w-full" placeholder="Название или номер"></label>
+                <label>Метод <input name="method" maxlength="150" class="form-input w-full" placeholder="Например, фотометрия"></label>
+            </div>
+            <label>Метки через запятую <input name="tags" maxlength="600" class="form-input w-full" placeholder="Контроль, Серия А"></label>
+            <p class="text-sm" style="color:var(--text-secondary)">Метки помогут выбрать нужные сеансы в отчёте о загрузке.</p>
             <button type="submit" class="rounded-full px-4 py-3 font-semibold justify-self-start"
                     style="background:var(--primary);color:var(--primary-fg)">Начать работу</button>
         </form>
@@ -28,8 +52,28 @@
 <section id="repair" class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="equipment-repair">
     <h2 id="equipment-repair" class="font-heading text-xl mb-2">Ремонт</h2>
     {% if repair %}
-        <p class="mb-2">Задача открыта. Ответственный: {{ repair.assignee }}.</p>
+        <p class="mb-2">Задача открыта. Ответственный · {{ 'Я' if repair.assignee==user else repair.assignee }}.</p>
         <p class="text-sm break-words whitespace-pre-wrap mb-3">{{ repair.description }}</p>
+        {% if issue %}
+        <div class="text-sm mb-3" style="overflow-wrap:anywhere">
+            <p>{{ issue.created[8:10] }}.{{ issue.created[5:7] }}.{{ issue.created[:4] }} в {{ issue.created[11:19] }} МСК · {{ issue.message }}</p>
+            {% if issue.operator %}<p class="mt-2">Оператор {{ 'получил уведомление' if issue.read_at else 'уведомлён в журнале' }} · {{ 'Я' if issue.operator==user else issue.operator }}</p>{% endif %}
+            {% if issue.project_id and repair.assignee == user %}
+            <a class="block underline mt-2" href="{{ base_path }}/projects?project={{ issue.project_id }}">Открыть доску ремонта</a>
+            <p class="mt-2">Чтобы снять блокировку, завершите ремонт здесь или перенесите задачу в «Выполнено».</p>
+            {% endif %}
+            {% if demo_mode %}<details class="mt-2">
+                <summary class="cursor-pointer">Пример сообщения Telegram</summary>
+                <div class="mt-2 p-3 rounded-xl" style="background:var(--glass-hover)">
+                    <strong>Ошибка · {{ item.name }}</strong>
+                    <p>{{ issue.message }}</p>
+                    <p>Оператор · {{ issue.operator or 'Нет активного сеанса' }}</p>
+                    <p>Назначен ремонт. Новые сеансы заблокированы.</p>
+                </div>
+                <small>Предпросмотр. Отправка в Telegram в демо отключена.</small>
+            </details>{% endif %}
+        </div>
+        {% endif %}
         {% if repair.assignee == user %}
         <form method="post" action="{{ service_path }}/repairs/{{ repair.id }}/resolve">
             <button type="submit" class="rounded-full px-4 py-3 border" style="border-color:var(--glass-border)">Отметить ремонт выполненным</button>
@@ -40,7 +84,9 @@
             <summary class="cursor-pointer py-2">Сообщить о поломке</summary>
             <form method="post" action="{{ service_path }}/repairs" class="grid gap-2 mt-2">
                 <label>Что произошло? <textarea name="description" maxlength="2000" rows="3" required class="form-input w-full"></textarea></label>
-                <p class="text-sm">Владелец увидит задачу на ремонт в разделе «Оборудование».</p>
+                <label>Код ошибки <input name="error_code" maxlength="80" class="form-input w-full" placeholder="Если известен"></label>
+                <label>Запись из журнала прибора <textarea name="log_entry" maxlength="1500" rows="2" class="form-input w-full" placeholder="Вставьте сообщение об ошибке без личных данных"></textarea></label>
+                <p class="text-sm">Владелец получит задачу на ремонт, а текущий оператор увидит уведомление в журнале. Новые сеансы будут заблокированы.</p>
                 <button type="submit" class="rounded-full px-4 py-3 border justify-self-start" style="border-color:var(--glass-border)">Создать задачу на ремонт</button>
             </form>
         </details>
@@ -49,20 +95,62 @@
 
 <section class="liquid-glass rounded-2xl p-5 mb-5" aria-labelledby="equipment-history">
     <h2 id="equipment-history" class="font-heading text-xl mb-2">Журнал работы</h2>
-    <form method="get" action="{{ base_path }}/api/equipment/{{ item.id }}/runs.csv" class="flex flex-wrap items-end gap-2 mb-4">
+    <form method="get" action="{{ base_path }}/equipment-reports.csv" class="flex flex-wrap items-end gap-2 mb-4">
         <input type="hidden" name="format" value="excel">
+        <input type="hidden" name="equipment" value="{{ item.id }}">
         <label class="text-sm">Начало периода <input type="date" name="start" required value="{{ operations.month_start }}" class="form-input block"></label>
         <label class="text-sm">Конец периода <input type="date" name="end" required value="{{ operations.today }}" class="form-input block"></label>
         {% if item.owner_id == user %}<label class="text-sm">Логин сотрудника <input name="operator" class="form-input block"></label>{% endif %}
+        <label class="text-sm">Метка <input name="tag" maxlength="60" class="form-input block" placeholder="Например, Контроль"></label>
         <button type="submit" class="rounded-full px-4 py-3 border" style="border-color:var(--glass-border)">Скачать CSV</button>
     </form>
     {% for item_run in operations.completed %}
         <div class="py-2 border-t" style="border-color:var(--glass-border)">
-            <p>{{ item_run.started_at[:10] }} · {{ item_run.operator }} · {{ (item_run.duration_seconds / 3600)|round(2) }} ч</p>
+            <p>{{ item_run.started_at[:10] }} · {{ 'Я' if item_run.operator == user else item_run.operator }} · {{ (item_run.duration_seconds / 3600)|round(2) }} ч</p>
             {% if item_run.analysis %}<p class="text-sm break-words whitespace-pre-wrap">{{ item_run.analysis }}</p>{% endif %}
+            {{ parameters(run_labels.get(item_run.id)) }}
             {% if item_run.result %}<p class="text-sm break-words whitespace-pre-wrap">{{ item_run.result }}</p>{% endif %}
         </div>
     {% else %}
         <p class="text-sm">Завершённых сеансов пока нет.</p>
     {% endfor %}
 </section>
+{% if item.owner_id == user %}
+<details class="liquid-glass rounded-2xl p-5 mb-5">
+    <summary class="cursor-pointer">Редактировать прибор</summary>
+    <form method="post" class="grid gap-3 mt-4" action="{{ service_path }}/edit">
+        <label>Название <input type="text" name="name" maxlength="150" required class="form-input w-full" value="{{ item.name }}"></label>
+        <label>Описание <textarea class="form-input w-full" name="description" rows="3" maxlength="2000">{{ item.description }}</textarea></label>
+        <button type="submit" class="rounded-full px-4 py-3 justify-self-start" style="background:var(--primary);color:var(--primary-fg)">Сохранить</button>
+    </form>
+</details>
+{% endif %}
+<script>
+// Keep the operator's input if another employee took the instrument in the meantime.
+for (const form of document.querySelectorAll('form[method="post"][action*="/inventory/equipment/"]')) {
+    if (form.action.endsWith('/qr-visibility')) continue;
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const submit = form.querySelector('button[type="submit"]');
+        if (submit.disabled) return;
+        const warning = form.querySelector('[role="alert"]') || document.createElement('p');
+        warning.setAttribute('role','alert');
+        warning.textContent = '';
+        form.appendChild(warning);
+        submit.disabled = true;
+        try {
+            const response = await fetch(form.action,{method:'POST', body:new FormData(form)});
+            if (response.ok && response.redirected) {
+                history.replaceState(null, '', response.url + (form.action.includes('/repairs') ? '#repair' : '#equipment-session'));
+                location.reload();
+                return;
+            }
+            const detail = (await response.json()).detail;
+            warning.textContent = typeof detail === 'string' ? detail : 'Проверьте заполненные поля.';
+        } catch {
+            warning.textContent = 'Не удалось сохранить данные. Проверьте соединение и повторите.';
+        }
+        submit.disabled = false;
+    });
+}
+</script>

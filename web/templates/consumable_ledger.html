@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Движение · {{ item.name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ base_path }}/static/consumable-ledger.css">{% endblock %}
+{% block content %}
+{% set card = base_path ~ '/inventory/consumable/' ~ item.id %}
+{% set url = card ~ '/movements' %}
+<article class="cl">
+    <nav><a href="{{ base_path }}/reagents?tab=consumables&user={{ user|urlencode }}">Расходники</a> / <a href="{{ card }}">Карточка материала</a></nav>
+    <div class="cl-heading">
+        <div><h1>{{ item.name or 'Без названия' }}</h1><p>{{ item.supplier or 'Поставщик не указан' }}{% if item.location %} · {{ item.location }}{% endif %}</p></div>
+        <div class="cl-balance"><span>На складе</span><strong>{{ item.amount or '0' }} {{ item.unit or 'шт' }}</strong></div>
+    </div>
+    <div class="cl-columns">
+        <form class="cl-card" action="{{ url }}" method="post">
+            <h2>Движение материала</h2>
+            {% if error %}<p role="alert" class="cl-alert">{{ error }}</p>{% endif %}
+            {% if saved %}<p class="cl-ok" role="status">Операция сохранена.</p>{% endif %}
+            <input type="hidden" name="request_id" value="{{ request_id }}">
+            <input type="hidden" name="token" value="{{ token }}">
+            <fieldset aria-label="Вид операции">
+                {% for value, label in operations.items() %}
+                <label><input type="radio" name="operation" value="{{ value }}" {% if fields.get('operation','receipt') == value %}checked{% endif %} required><span>{{ label }}</span></label>
+                {% endfor %}
+            </fieldset>
+            <label>Количество, {{ item.unit or "шт" }}
+                <input type="text" name="quantity" maxlength="25" value="{{ fields.get('quantity','') }}" inputmode="decimal" placeholder="0" required>
+            </label>
+            <label>Основание
+                <textarea name="reason" rows="3" maxlength="500" required placeholder="Номер накладной или цель расхода">{{ fields.get('reason','') }}</textarea>
+            </label>
+            <label>Эксперимент
+                <select name="exp_id">
+                    <option value="">Без привязки</option>
+                    {% for exp in experiments %}<option value="{{ exp.id }}" {% if fields.get('exp_id') == exp.id %}selected{% endif %}>{{ exp.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <button type="submit">Сохранить движение</button>
+        </form>
+        <section class="cl-card">
+            <div class="cl-heading"><h2>История <span>{{ count }}</span></h2>
+                {% if count %}<a class="cl-csv" href="{{ url }}.csv?user={{ user|urlencode }}"><i data-lucide="download" aria-hidden="true"></i> Скачать CSV</a>{% endif %}
+            </div>
+            {% for row in rows %}
+            <div class="cl-entry">
+                <div class="cl-heading">
+                    <strong class="cl-{{ row.operation }}">{{ operations[row.operation] }} · {{ '+' if row.operation=='receipt' else '−' }}{{ row.quantity }} {{ row.unit }}</strong>
+                    <time datetime="{{ row.created }}">{{ row.created[8:10] }}.{{ row.created[5:7] }}.{{ row.created[:4] }} · {{ row.created[11:19] }} МСК</time>
+                </div>
+                <p>{{ row.actor_name }} · Остаток {{ row.before }} → <b>{{ row.after }} {{ row.unit }}</b></p>
+                <div>{{ row.reason }}</div>
+                {% if row.exp_id in experiment_ids %}
+                <a href="{{ base_path }}/experiment/{{ user|urlencode }}/{{ row.exp_id|urlencode }}">{{ row.experiment }}</a>
+                {% elif row.experiment %}<p>Эксперимент удалён · {{ row.experiment }}</p>{% endif %}
+            </div>
+            {% else %}
+            <p class="cl-empty">Здесь появятся поступления и списания. Для каждой операции сохраняются сотрудник, время, основание и остаток.</p>
+            {% endfor %}
+            {% if pages > 1 %}
+            <nav class="cl-heading" aria-label="Страницы истории">
+                {% if page > 1 %}<a href="{{ url }}?page={{ page - 1 }}&user={{ user|urlencode }}">← Новее</a>{% endif %}
+                <span>Страница {{ page }} из {{ pages }}</span>
+                {% if page < pages %}<a href="{{ url }}?page={{ page + 1 }}&user={{ user|urlencode }}">Старее →</a>{% endif %}
+            </nav>
+            {% endif %}
+        </section>
+    </div>
+</article>
+{% endblock %}

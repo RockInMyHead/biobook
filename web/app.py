@@ -58,7 +58,7 @@ def is_russian_email(email: str) -> bool:
 
 
 from services.experiment_graph import ExperimentGraphScopePolicy
-from services import column_time, jira_export
+from services import column_time, jira_export, consumable_ledger, equipment_urs, demo_workspace, lab_reports, lab_schedule, lab_comparison
 from services.jira import JiraClient, JiraError, JiraIntegration, jira_text
 from services.print_bridge_relay import BridgeError, PrintBridgeRelay
 from services.telegram_inbound import TelegramInboundPolicy
@@ -672,6 +672,7 @@ class UserDB(Base):
     display_name = Column(String, default="")
     avatar_url = Column(String, default="")  # /static/uploads/... or https:// (e.g. Yandex)
     auth_provider = Column(String, default="password")
+    demo_examples = Column(Integer, default=0)
     agree_marketing = Column(String, default="false")
     plan = Column(String, default="free")  # free | student | corp
     plan_expires_at = Column(String, default="")  # ISO; paid/trial end → downgrade to free
@@ -818,6 +819,13 @@ class ConsumableDB(Base):
     comment = Column(String, default="")
 
 class ProjectTaskDB(Base):
+    jira_created_at = Column(String, default="")
+    estimate_minutes = Column(Integer, nullable=True)
+    remaining_minutes = Column(Integer, nullable=True)
+    release_name = Column(String, default="")
+    category = Column(String, default="")
+    experiment_ref = Column(String, default="")
+    instrument_ref = Column(String, default="")
     __tablename__ = "project_tasks"
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4())[:8])
     project_id = Column(String, ForeignKey("projects.id"))
@@ -1105,6 +1113,14 @@ from sqlalchemy import text
 # Auto-migrate columns if missing
 for table, column, col_type in [
     ("users", "email", "VARCHAR DEFAULT ''"),
+    ("users", "demo_examples", "INTEGER DEFAULT 0"),
+    ("project_tasks", "jira_created_at", "VARCHAR DEFAULT ''"),
+    ("project_tasks", "estimate_minutes", "INTEGER"),
+    ("project_tasks", "remaining_minutes", "INTEGER"),
+    ("project_tasks", "release_name", "VARCHAR DEFAULT ''"),
+    ("project_tasks", "category", "VARCHAR DEFAULT ''"),
+    ("project_tasks", "experiment_ref", "VARCHAR DEFAULT ''"),
+    ("project_tasks", "instrument_ref", "VARCHAR DEFAULT ''"),
     ("users", "password_was_plaintext", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "recovery_email", "VARCHAR NOT NULL DEFAULT ''"),
     ("projects", "description", "TEXT DEFAULT ''"),
@@ -2817,10 +2833,15 @@ async def session_auth_middleware(request: Request, call_next):
         if path.startswith("/api/billing/") or path == "/api/labos-lead":
             return _not_found_response(path)
         if (
-            not session_user and path.rstrip("/") == "/dashboard"
+            not session_user and (
+                path.rstrip("/") == "/dashboard" or (
+                    path.rstrip("/") in {"/analytics", "/lab-schedule", "/equipment-reports", "/lab-comparison"}
+                    and set(request.query_params) <= {"report", "tab"}
+                )
+            )
             and request.method == "GET" and not getattr(request.state, "biobook_was_head", False)
         ):
-            return await run_in_threadpool(_open_demo_workspace, request)
+            return await run_in_threadpool(_open_demo_workspace, request, path.rstrip("/"))
 
     # Logged-in user opening ?user=someone_else → bounce back to own cabinet
     if session_user and query_user and query_user != session_user and not path_is_public(path):
@@ -4578,13 +4599,20 @@ async def login_page(request: Request, error: str = None):
     )
 
 
-def _open_demo_workspace(request: Request) -> Response:
+def _open_demo_workspace(request: Request, page: str = "/dashboard") -> Response:
     with SessionLocal() as db:
         if not _password_rate_allows(db, "demo-workspace", _password_request_source(request), 40, 3600):
             return HTMLResponse("Слишком много новых сессий демо. Попробуйте позже.", status_code=429)
         username = f"demo-{secrets.token_hex(12)}"
         db.add(UserDB(username=username, display_name="Гость демо", auth_provider="demo"))
-        response = RedirectResponse(url=f"{BASE_PATH}/dashboard?user={username}", status_code=302)
+        db.flush()
+        demo_workspace.populate(_lab_app, db, username)
+        params = {"user": username}
+        if page == "/lab-schedule" and request.query_params.get("tab") == "tempo":
+            params["tab"] = "tempo"
+        if page == "/analytics" and request.query_params.get("report") in lab_reports.REPORTS:
+            params["report"] = request.query_params["report"]
+        response = RedirectResponse(url=f"{BASE_PATH}{page}?{urlencode(params)}", status_code=302)
         response.headers["Cache-Control"] = "no-store"
         return attach_session_cookie(response, username, db)
 
@@ -5018,10 +5046,20 @@ async def dashboard(request: Request, user: str, db: Session = Depends(get_db)):
             "active_page": "dashboard",
             "lab_planner_enabled": LAB_PLANNER_ENABLED,
             "show_onboarding": show_onboarding,
+            "can_load_examples": DEMO_MODE and u and u.auth_provider == "demo" and not u.demo_examples,
             "user_plan": plan,
             "ai_enabled": plan_allows_ai(plan),
         },
     )
+
+@app.post("/demo-examples")
+def load_demo_examples(request: Request, db: Session = Depends(get_db)):
+    username = _active_username(request)
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    demo_workspace.populate(_lab_app, db, username)
+    db.commit()
+    return RedirectResponse(f"{BASE_PATH}/dashboard", status_code=303)
+
 
 # ── Projects page ──
 
@@ -5153,6 +5191,8 @@ def _set_task_status(db: Session, task: ProjectTaskDB, status: str, actor: str, 
     if initial_state and sa_inspect(task).pending:
         # Only new cards lack an old column. Legacy NULL statuses appear in the backlog.
         old = new
+    if source == "board" and old != new:
+        equipment_urs.sync_task(db, task, status, actor)
     task.status = status
     if not initial_state and old == new:
         return
@@ -5190,13 +5230,18 @@ async def projects_page(request: Request, user: str, project: str = None, db: Se
         current_project = _projects_for_user(db, user).filter(ProjectDB.id == project).first()
         if current_project:
             if current_project.user_id == user:
-                all_users = db.query(UserDB.username).order_by(UserDB.username).all()
+                directory = db.query(UserDB.username)
+                if DEMO_MODE:
+                    directory = directory.filter(UserDB.auth_provider != "demo")
+                all_users = directory.order_by(UserDB.username).all()
             project_tasks = db.query(ProjectTaskDB).filter(ProjectTaskDB.project_id == project).all()
             members = db.query(ProjectMemberDB).filter(ProjectMemberDB.project_id == project).all()
             project_members = [m.username for m in members]
             jira_links = _project_jira_links(db, project)
             member_names = dict(db.query(UserDB.username, UserDB.display_name)
                                 .filter(UserDB.username.in_(project_members)).all())
+            if DEMO_MODE and user.startswith("demo-"):
+                member_names[user] = "Гость"
             for t in project_tasks:
                 board_tasks[_board_status(t.status)].append(t)
                 start = (t.start_date or "").strip()
@@ -5220,6 +5265,8 @@ async def projects_page(request: Request, user: str, project: str = None, db: Se
             "projects": projects,
             "current_project": current_project,
             "task_statuses": _TASK_STATUSES,
+            "linked_experiments": dict(db.query(ExperimentDB.id, ExperimentDB.name).filter_by(user_id=user).all()) if current_project else {},
+            "linked_instruments": dict(db.query(EquipmentDB.id, EquipmentDB.name).filter_by(owner_id=user).all()) if current_project else {},
             "board_tasks": board_tasks,
             "report_dates": _project_operation_filters("", "") if current_project else None,
             "report_assignees": sorted({t.assignee for items in board_tasks.values() for t in items if t.assignee},
@@ -6356,6 +6403,10 @@ async def remove_friend(request: Request, db: Session = Depends(get_db)):
     session_user = get_session_username(request)
     if not session_user or session_user != user_id:
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    if not isinstance(friend_id, str) or not friend_id:
+        return JSONResponse({"error": "Укажите контакт."}, status_code=422)
+    # Serialize with starting/finishing a run so the operator retains card access.
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     req = db.query(FriendDB).filter(
         ((FriendDB.user_id == user_id) & (FriendDB.friend_id == friend_id)) |
         ((FriendDB.user_id == friend_id) & (FriendDB.friend_id == user_id)),
@@ -6363,6 +6414,15 @@ async def remove_friend(request: Request, db: Session = Depends(get_db)):
     ).first()
     if not req:
         return JSONResponse({"error": "Дружба не найдена"}, status_code=404)
+    active = db.query(EquipmentRunDB.id).join(
+        EquipmentDB, EquipmentDB.id == EquipmentRunDB.equipment_id
+    ).filter(
+        EquipmentRunDB.finished_at.is_(None),
+        ((EquipmentDB.owner_id == user_id) & (EquipmentRunDB.operator == friend_id)) |
+        ((EquipmentDB.owner_id == friend_id) & (EquipmentRunDB.operator == user_id)),
+    ).first()
+    if active:
+        return JSONResponse({"error": "Сначала оператору нужно завершить сеанс на приборе. Затем можно удалить контакт."}, status_code=409)
     db.delete(req)
     db.commit()
     return JSONResponse({"ok": True, "message": "Пользователь удалён из друзей"})
@@ -6707,6 +6767,8 @@ async def add_equipment(request: Request, db: Session = Depends(get_db)):
         status="available",
     )
     db.add(equip)
+    db.flush()
+    equipment_urs.record(db, equip, equip.owner_id, "Прибор добавлен", equip.name)
     db.commit()
     return JSONResponse({"ok": True, "id": equip.id})
 
@@ -6722,6 +6784,12 @@ async def delete_equipment(request: Request, db: Session = Depends(get_db)):
         return JSONResponse({"error": "Оборудование не найдено"}, status_code=404)
     if _active_equipment_run(db, equip.id):
         raise HTTPException(409, "Сначала завершите текущий сеанс прибора.")
+    cutoff = (_operation_timestamp() - datetime.timedelta(days=366)).isoformat()
+    if (db.query(EquipmentRunDB.id).filter(EquipmentRunDB.equipment_id == equip.id,
+                                         EquipmentRunDB.finished_at >= cutoff).first()
+            or db.query(EquipmentRepairDB.id).filter(EquipmentRepairDB.equipment_id == equip.id,
+                (EquipmentRepairDB.resolved_at.is_(None)) | (EquipmentRepairDB.resolved_at >= cutoff)).first()):
+        raise HTTPException(409, "Удаление недоступно. Храним историю работы и ремонта минимум год.")
     _delete_equipment_history(db, equip.id)
     db.delete(equip)
     db.commit()
@@ -6786,7 +6854,10 @@ def _record_csv(filename: str, headings, rows, *, excel: bool = False):
 
 @app.post("/inventory/equipment/{equipment_id}/runs/start")
 def start_equipment_run(equipment_id: str, request: Request,
-                        analysis: str = Form("", max_length=2000), db: Session = Depends(get_db)):
+                        analysis: str = Form("", max_length=2000), molecule: str = Form("", max_length=150),
+                        protocol: str = Form("", max_length=150), column_name: str = Form("", max_length=150),
+                        method: str = Form("", max_length=150), tags: str = Form("", max_length=600),
+                        db: Session = Depends(get_db)):
     db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     equipment = _equipment_for_user(db, request, equipment_id)
     if equipment.status != "available" or _active_equipment_run(db, equipment_id):
@@ -6801,8 +6872,10 @@ def start_equipment_run(equipment_id: str, request: Request,
     ).first()
     if reserved:
         raise HTTPException(409, "На сегодня прибор забронирован другим сотрудником.")
-    db.add(EquipmentRunDB(equipment_id=equipment_id, operator=operator,
-                          started_at=now.isoformat(), analysis=analysis.strip()))
+    run = EquipmentRunDB(id=uuid.uuid4().hex, equipment_id=equipment_id, operator=operator,
+                         started_at=now.isoformat(), analysis=analysis.strip())
+    db.add(run)
+    equipment_urs.start(db, equipment, run, molecule, protocol, column_name, method, tags)
     equipment.status = "in_use"
     db.commit()
     return _equipment_card_redirect(equipment_id)
@@ -6823,7 +6896,9 @@ def finish_equipment_run(equipment_id: str, run_id: str, request: Request,
     now = _operation_timestamp()
     run.finished_at = now.isoformat()
     run.duration_seconds = max(0, int((now - datetime.datetime.fromisoformat(run.started_at)).total_seconds()))
-    run.analysis, run.result = analysis.strip(), result.strip()
+    run.analysis, run.result = analysis.strip() or run.analysis, result.strip()
+    equipment_urs.record(db, equipment, run.operator, "Сеанс завершён", run.result,
+                         run.finished_at, operator=run.operator)
     if equipment.status == "in_use":
         equipment.status = "available"
     db.commit()
@@ -6832,6 +6907,7 @@ def finish_equipment_run(equipment_id: str, run_id: str, request: Request,
 
 @app.post("/inventory/equipment/{equipment_id}/repairs")
 def report_equipment_repair(equipment_id: str, request: Request, description: str = Form(..., max_length=2000),
+                            error_code: str = Form("", max_length=80), log_entry: str = Form("", max_length=1500),
                             db: Session = Depends(get_db)):
     db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     equipment = _equipment_for_user(db, request, equipment_id)
@@ -6839,9 +6915,11 @@ def report_equipment_repair(equipment_id: str, request: Request, description: st
         raise HTTPException(422, "Опишите неисправность.")
     if db.query(EquipmentRepairDB).filter_by(equipment_id=equipment_id, resolved_at=None).first():
         raise HTTPException(409, "По этому прибору уже открыта задача на ремонт.")
-    db.add(EquipmentRepairDB(equipment_id=equipment_id, assignee=equipment.owner_id,
-                             reported_by=_active_username(request), description=description.strip(),
-                             created_at=_operation_timestamp().isoformat()))
+    repair = EquipmentRepairDB(id=uuid.uuid4().hex, equipment_id=equipment_id, assignee=equipment.owner_id,
+                               reported_by=_active_username(request), description=description.strip(),
+                               created_at=_operation_timestamp().isoformat())
+    db.add(repair)
+    equipment_urs.incident(db, equipment, repair, code=error_code, log=log_entry)
     equipment.status = "maintenance"
     db.commit()
     return _equipment_card_redirect(equipment_id)
@@ -6858,6 +6936,7 @@ def resolve_equipment_repair(equipment_id: str, repair_id: str, request: Request
         raise HTTPException(404, "Задача на ремонт не найдена.")
     if not repair.resolved_at:
         repair.resolved_at = _operation_timestamp().isoformat()
+        equipment_urs.resolved(db, equipment, repair)
         equipment.status = "in_use" if _active_equipment_run(db, equipment_id) else "available"
         db.commit()
     return _equipment_card_redirect(equipment_id)
@@ -10240,6 +10319,7 @@ async def get_consumables(user: str, request: Request, db: Session = Depends(get
 @app.post("/api/consumables")
 async def create_consumable(request: Request, db: Session = Depends(get_db)):
     body = await request.json()
+    body["amount"] = consumable_ledger.initial_amount(body.get("amount", "0"))
     c = ConsumableDB(user_id=_active_username(request), name=body.get("name",""), supplier=body.get("supplier",""), category=body.get("category","Пластик"), amount=body.get("amount","0"), min_amount=body.get("min_amount","0"), unit=body.get("unit","шт"), location=body.get("location",""), comment=body.get("comment",""))
     db.add(c)
     db.commit()
@@ -10247,10 +10327,12 @@ async def create_consumable(request: Request, db: Session = Depends(get_db)):
 
 @app.put("/api/consumables/{item_id}")
 async def update_consumable(item_id: str, request: Request, db: Session = Depends(get_db)):
+    body = await request.json()
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     c = db.query(ConsumableDB).filter(ConsumableDB.id == item_id, ConsumableDB.user_id == _active_username(request)).first()
     if not c:
         return JSONResponse({"ok": False}, status_code=404)
-    body = await request.json()
+    consumable_ledger.validate_edit(db, c, body)
     c.name = body.get("name", c.name)
     c.supplier = body.get("supplier", c.supplier)
     c.category = body.get("category", c.category)
@@ -10264,8 +10346,10 @@ async def update_consumable(item_id: str, request: Request, db: Session = Depend
 
 @app.delete("/api/consumables/{item_id}")
 async def delete_consumable(item_id: str, request: Request, db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     c = db.query(ConsumableDB).filter(ConsumableDB.id == item_id, ConsumableDB.user_id == _active_username(request)).first()
     if c:
+        db.query(consumable_ledger.Movement).filter_by(user_id=c.user_id, item_id=c.id).delete()
         db.delete(c)
         db.commit()
     return JSONResponse({"ok": True})
@@ -10322,6 +10406,7 @@ async def update_project(item_id: str, request: Request, db: Session = Depends(g
 async def delete_project(item_id: str, request: Request, db: Session = Depends(get_db)):
     db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     project = _require_project(db, request, item_id, owner_only=True)
+    equipment_urs.check_delete(db, item_id)
     _delete_project_rows(db, project)
     db.commit()
     return JSONResponse({"ok": True})
@@ -10342,6 +10427,9 @@ async def get_project_detail(item_id: str, request: Request, db: Session = Depen
         "tasks": [{"id": t.id, "jira_key": jira_links.get(t.id), "title": t.title,
                    "description": t.description, "assignee": t.assignee, "status": t.status,
                    "priority": t.priority, "start_date": t.start_date, "end_date": t.end_date,
+                   "estimate_minutes": t.estimate_minutes, "remaining_minutes": t.remaining_minutes,
+                   "release_name": t.release_name, "category": t.category,
+                   "experiment_ref": t.experiment_ref, "instrument_ref": t.instrument_ref,
                    "created_by": t.created_by} for t in tasks],
         "members": member_names,
         "invites": [{"code": i.code, "created_by": i.created_by, "created_at": i.created_at} for i in invites],
@@ -10349,7 +10437,9 @@ async def get_project_detail(item_id: str, request: Request, db: Session = Depen
 
 # ── API: Project Tasks ──
 
-def _task_values(body: dict, existing: ProjectTaskDB | None = None) -> dict:
+def _task_values(body: dict, existing: ProjectTaskDB | None = None, *, db=None, request=None) -> dict:
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Проверьте поля задачи.")
     defaults = {"title": "", "description": "", "assignee": "", "status": "Открыто",
                 "priority": "Средний", "start_date": "", "end_date": ""}
     values = {key: body.get(key, getattr(existing, key, fallback)) for key, fallback in defaults.items()}
@@ -10359,6 +10449,25 @@ def _task_values(body: dict, existing: ProjectTaskDB | None = None) -> dict:
         values["status"] = _TASK_STATUS_BY_LABEL.get(values["status"], values["status"])
     if not isinstance(values["status"], str) or values["status"] not in _TASK_STATUSES:
         raise HTTPException(422, "Выберите допустимый статус задачи.")
+    for field in ("description", "assignee", "priority", "release_name", "category"):
+        if field in body:
+            value = body[field]
+            if not isinstance(value, str) or len(value) > (20000 if field == "description" else 200):
+                raise HTTPException(422, "Проверьте текстовые поля задачи.")
+            values[field] = value.strip()
+    for field in ("estimate_minutes", "remaining_minutes"):
+        if field in body:
+            value = body[field]
+            if value is not None and (type(value) is not int or not 0 <= value <= 6000000):
+                raise HTTPException(422, "Оценка должна быть от 0 до 100 000 часов.")
+            values[field] = value
+    for field, model, key in (("experiment_ref", ExperimentDB, "user_id"), ("instrument_ref", EquipmentDB, "owner_id")):
+        if field not in body or (existing and body[field] == getattr(existing, field)):
+            continue
+        ref = body[field]
+        if not isinstance(ref, str) or (ref and not db.query(model).filter_by(id=ref, **{key: _active_username(request)}).first()):
+            raise HTTPException(422, "Выберите доступный эксперимент или прибор.")
+        values[field] = ref
     values["title"] = values["title"].strip()
     values["start_date"], values["end_date"] = _date_range(values["start_date"], values["end_date"])
     return values
@@ -10368,7 +10477,7 @@ def _task_values(body: dict, existing: ProjectTaskDB | None = None) -> dict:
 async def create_task(project_id: str, request: Request, db: Session = Depends(get_db)):
     _require_project(db, request, project_id)
     body = await request.json()
-    t = ProjectTaskDB(project_id=project_id, created_by=_active_username(request), **_task_values(body))
+    t = ProjectTaskDB(project_id=project_id, created_by=_active_username(request), **_task_values(body, db=db, request=request))
     db.add(t)
     _set_task_status(db, t, t.status, t.created_by, source="created", initial_state=True)
     db.commit()
@@ -10402,7 +10511,7 @@ async def update_task(project_id: str, task_id: str, request: Request, db: Sessi
         t = db.query(ProjectTaskDB).filter_by(id=task_id, project_id=project_id).first()
         if not t:
             return JSONResponse({"ok": False}, status_code=404)
-        values = _task_values(body, t)
+        values = _task_values(body, t, db=db, request=request)
         _set_task_status(db, t, values.pop("status"), _active_username(request))
         for key, value in values.items():
             setattr(t, key, value)
@@ -10414,6 +10523,7 @@ async def delete_task(project_id: str, task_id: str, request: Request, db: Sessi
     _require_project(db, request, project_id)
     t = db.query(ProjectTaskDB).filter(ProjectTaskDB.id == task_id, ProjectTaskDB.project_id == project_id).first()
     if t:
+        equipment_urs.check_delete(db, project_id, task_id)
         db.query(ProjectTaskTransitionDB).filter_by(task_id=task_id, project_id=project_id).delete()
         db.query(ProjectWorklogDB).filter_by(task_id=task_id, project_id=project_id).delete()
         db.query(JiraTaskLinkDB).filter_by(task_id=task_id, project_id=project_id).delete()
@@ -10673,11 +10783,11 @@ def _apply_jira_export(db: Session, project: ProjectDB, issues, actor: str):
             db.add(task)
             new_links.append(JiraTaskLinkDB(task_id=task.id, project_id=project.id, issue_key=issue.key))
             report["created"] += 1
-        elif (task.title, task.assignee, task.status) == (issue.title, assignee, issue.status):
-            report["unchanged"] += 1
-        else:
-            report["updated"] += 1
         task.title, task.assignee = issue.title, assignee
+        lab_reports.import_planning(task, issue.planning)
+        if issue.key in linked:
+            changed = task.status != issue.status or db.is_modified(task, include_collections=False)
+            report["updated" if changed else "unchanged"] += 1
         _set_task_status(db, task, issue.status, actor, source="jira_file", initial_state=task.id not in tracked)
     db.flush()
     db.add_all(new_links)
@@ -10784,9 +10894,13 @@ def import_project_jira(project_id: str, request: Request, start: str = Form(...
             db.add(task)
         task.title = str(fields.get("summary") or issue_key)[:400]
         task.description = jira_text(fields.get("description"))[:10000]
-        _set_task_status(db, task, categories.get(category, "Открыто"), actor,
+        status_name = str(_jira_object(fields.get("status")).get("name") or "")
+        mapped = jira_export.canonical_status(status_name) or categories.get(category, "Открыто")
+        lab_reports.import_planning(task, fields)
+        _set_task_status(db, task, mapped, actor,
                          source="jira_api", initial_state=task.id not in tracked)
-        task.assignee = jira_user if jira_user in members else ""
+        assignee = _jira_object(fields.get("assignee"))
+        task.assignee = jira_user if jira_user in members else str(assignee.get("displayName") or jira_user)[:200]
         due = str(fields.get("duedate") or "")
         # Preserve a locally scheduled end if Jira has no due date.
         try:
@@ -11401,6 +11515,7 @@ def _drain_file_cleanup(db: Session):
 
 
 def _delete_project_rows(db: Session, project: ProjectDB):
+    db.query(_lab_app.LabShiftDB).filter_by(project_id=project.id).delete()
     for model in (ProjectTaskTransitionDB, ProjectWorklogDB, JiraTaskLinkDB, ProjectTaskDB, ProjectMemberDB, ProjectInviteDB):
         db.query(model).filter_by(project_id=project.id).delete()
     db.delete(project)
@@ -11422,12 +11537,14 @@ def _delete_experiment_rows(db: Session, exp: ExperimentDB):
 
 
 def _delete_equipment_history(db: Session, equipment_id: str):
+    equipment_urs.forget_equipment(db, equipment_id)
     for model in (EquipmentRunDB, EquipmentRepairDB, EquipmentBookingDB):
         db.query(model).filter_by(equipment_id=equipment_id).delete()
 
 
 def _delete_user_rows(db: Session, user: UserDB):
     username = user.username
+    equipment_urs.forget_user(db, username)
     for exp in db.query(ExperimentDB).filter_by(user_id=username).all():
         _delete_experiment_rows(db, exp)
     for project in db.query(ProjectDB).filter_by(user_id=username).all():
@@ -11454,7 +11571,7 @@ def _delete_user_rows(db: Session, user: UserDB):
     for organization in db.query(OrganizationDB).filter_by(owner_id=username).all():
         db.query(OrganizationMemberDB).filter_by(org_id=organization.id).delete()
         db.delete(organization)
-    for model in (ReagentUsageDB, ReagentDB, ConsumableDB, LoginSessionDB, PasswordCodeDB, ExportTemplateDB, ReferralLinkDB,
+    for model in (ReagentUsageDB, ReagentDB, consumable_ledger.Movement, ConsumableDB, LoginSessionDB, PasswordCodeDB, ExportTemplateDB, ReferralLinkDB,
                   EquipmentBookingDB, OrganizationMemberDB):
         db.query(model).filter_by(user_id=username).delete()
     db.query(ProjectMemberDB).filter_by(username=username).delete()
@@ -12337,3 +12454,9 @@ async def planner_create(request: Request, db: Session = Depends(get_db)):
     audit_log(db, username, "create", "experiment", exp_id, json.dumps({"name": title, "source": "planner"}))
     _PLANNER_STATE.pop(username, None)
     return JSONResponse({"ok": True, "exp_id": exp_id})
+
+# Register the demo modules after the shared session, permissions and models are defined.
+from types import SimpleNamespace
+_lab_app = sys.modules.get(__name__) or SimpleNamespace(**globals())
+for feature in (consumable_ledger, lab_schedule, lab_comparison, equipment_urs, lab_reports):
+    feature.register(_lab_app)
