@@ -46,13 +46,6 @@ main_pid=$(systemctl show -p MainPID --value biobook)
 service_python=$(systemctl show -p ExecStart --value biobook-demo | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
 [[ $service_python =~ ^/[a-zA-Z0-9_./-]+/python[0-9.]*$ && -x $service_python ]]
 [[ $(uname -m) == x86_64 ]]
-for host in "$service_python" /usr/bin/python3 /usr/local/bin/python3 /usr/bin/python3.{11,12,13,14}; do
-    if [[ -x $host ]] && "$host" -I -c 'import sys; sys.exit(sys.version_info < (3,11))'; then
-        wasi_python=$host
-        break
-    fi
-done
-: "${wasi_python:?Python 3.11+ required for WASI}"
 install -d -m 0755 /opt/biobook-demo-releases
 install -d -m 0700 /var/backups/biobook-demo
 available=$(df -Pk /opt/biobook-demo-releases | awk 'END {print $4}')
@@ -60,11 +53,14 @@ available=$(df -Pk /opt/biobook-demo-releases | awk 'END {print $4}')
 mkdir -m 0700 "$state"
 echo "$main_pid" > "$state/main.pid"
 mkdir -m 0755 "$release"
-tar -xzf "$(dirname -- "$0")/demo.tgz" --no-same-owner -C "$release"
+stage=$(dirname -- "$0")
+cp -a --no-preserve=ownership "$stage/web" "$stage/python" "$stage/runtime" "$release/"
+wasi_python=$(find "$release/python" -mindepth 3 -maxdepth 3 -path '*/bin/python3.12' -print -quit)
+[[ $wasi_python =~ ^/[a-zA-Z0-9_./+-]+$ && -x $wasi_python ]]
+echo DEMO_RUNTIME_INSTALLED
 chmod -R a+rX "$release"
 test -f "$release/web/app.py"
 test ! -e "$release/web/data"
-"$wasi_python" -I -B -c 'import sys; sys.path.insert(0,sys.argv[1]); import wasi_python,wasmtime' "$release/runtime"
 db=/var/lib/biobook-demo/data/db.sqlite
 test -s "$db"
 "$service_python" -I - "$db" "$state/demo.sqlite" <<'PY'
@@ -79,6 +75,7 @@ if [[ -f $override ]]; then cp "$override" "$state/previous.conf"; fi
 cat > "$state/next.conf" <<UNIT
 [Service]
 Environment=LABJOURNAL_WASI_PYTHON=$wasi_python RAYON_NUM_THREADS=2
+TimeoutStartSec=180
 MemoryMax=2G
 CPUQuota=200%
 ExecStartPre=$wasi_python -I -B $release/web/wasi_kernel.py --warmup
@@ -88,7 +85,11 @@ UNIT
 trap 'rc=$?; if ((rc)); then rollback; fi; exit "$rc"' EXIT
 install -m 0644 "$state/next.conf" "$override"
 systemctl daemon-reload
-systemctl restart biobook-demo
+if ! systemctl restart biobook-demo; then
+    systemctl show -p Result -p ExecMainStatus biobook-demo
+    exit 1
+fi
+echo DEMO_WARMUP_PASSED
 healthy
 grep -Fq 'id="heroNav"' "$state/home"
 grep -Fq 'Регистрация' "$state/home"

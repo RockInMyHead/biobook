@@ -38,18 +38,11 @@ jobs:
     if: github.ref == 'refs/heads/release/demo-only-20261217' && !inputs.verify_only
     environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Package demo with isolated Linux WASI runtime
-        run: |
-          set -euo pipefail
-          python3 -m pip install --only-binary=:all: --no-compile --target runtime wasi-python==0.1.8 wasmtime==51.0.0
-          tar --exclude=data --exclude=.env --exclude=__pycache__ --exclude='*.pyc' -czf "$RUNNER_TEMP/demo.tgz" web runtime
-          curl -fsSL --retry 2 --max-time 25 https://labjournal.tech/ -o /dev/null
 
       - name: Setup SSH
         env:
@@ -93,6 +86,7 @@ jobs:
       - name: Activate only the demo and check public routes
         run: |
           set -euo pipefail
+          curl -fsSL --retry 2 --max-time 25 https://labjournal.tech/ -o /dev/null
           stage=$(ssh lj-prod 'mktemp -d /tmp/labjournal-demo.XXXXXXXX')
           [[ "$stage" =~ ^/tmp/labjournal-demo\.[A-Za-z0-9]{8}$ ]]
           release="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -102,11 +96,25 @@ jobs:
             if [[ $rc != 0 && ${switched:-} == yes ]]; then
               ssh lj-prod "sudo bash '$script' rollback '$release'" || echo "::error::Check rollback status"
             fi
-            ssh lj-prod "rm -f -- '$stage/demo.tgz' '$script'; rmdir -- '$stage'" || true
+            ssh lj-prod "rm -rf -- '$stage'" || true
             exit "$rc"
           }
           trap cleanup EXIT
-          scp deploy/release-demo-only.sh "$RUNNER_TEMP/demo.tgz" "lj-prod:$stage/"
+          scp deploy/{release-demo-only,prepare-demo-runtime}.sh "lj-prod:$stage/"
+          echo DEMO_SOURCE_TRANSFER
+          rsync -rltz --checksum --timeout=120 --copy-dest=/opt/bio-notebook/web/ \
+            --exclude=data/ --exclude=.env --exclude=__pycache__/ --exclude='*.pyc' web/ "lj-prod:$stage/web/"
+          echo DEMO_SOURCE_READY
+          python=$(ssh lj-prod "systemctl show -p ExecStart --value biobook-demo" | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
+          [[ "$python" =~ ^/[a-zA-Z0-9_./-]+/python[0-9.]*$ ]]
+          if ! timeout 240 ssh lj-prod "bash '$stage/prepare-demo-runtime.sh' '$python'"; then
+            echo "Preparing a portable Python runtime on the runner"
+            mkdir "$RUNNER_TEMP/build"
+            cp deploy/prepare-demo-runtime.sh "$RUNNER_TEMP/build/"
+            bash "$RUNNER_TEMP/build/prepare-demo-runtime.sh" python3
+            rsync -rltz --timeout=180 "$RUNNER_TEMP/build/"{python,runtime} "lj-prod:$stage/"
+          fi
+          echo DEMO_RUNTIME_READY
           switched=yes
           ssh lj-prod "sudo bash '$script' install '$release'"
           site=https://labjournal.tech
