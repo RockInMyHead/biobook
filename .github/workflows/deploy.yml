@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       demo_fixture:
-        description: Check a single demo workspace without deployment
+        description: Add examples to the privately selected guest without deployment
         type: boolean
         default: false
       verify_only:
@@ -105,7 +105,7 @@ jobs:
           echo "SSH to production failed" >&2
           exit 1
 
-      - name: Verify the selected demo workspace
+      - name: Populate and verify the selected guest workspace
         if: inputs.demo_fixture
         env:
           SELECTION: ${{ secrets.DEMO_SELECTION_ONCE_0742 }}
@@ -116,6 +116,7 @@ jobs:
           [[ "$file" =~ ^/tmp/lj-check\.[A-Za-z0-9]{8}$ ]]
           trap 'ssh lj-prod "unlink -- $file"' EXIT
           scp deploy/check-demo-fixture.py "lj-prod:$file"
+          ssh lj-prod "chmod 0644 '$file'"
           printf '%s\n' "$SELECTION" | ssh lj-prod "sudo python3 -I -B '$file'"
       - name: Activate only the demo and check public routes
         if: ${{ !inputs.demo_fixture }}
