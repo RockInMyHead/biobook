@@ -2,6 +2,10 @@ name: Deploy Lab-Journal demo only
 on:
   workflow_dispatch:
     inputs:
+      demo_fixture:
+        description: Create an isolated demo user without deployment
+        type: boolean
+        default: false
       verify_only:
         description: Check public pages only, without deployment
         type: boolean
@@ -45,6 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Compile the WASI module on the runner
+        if: ${{ !inputs.demo_fixture }}
         run: |
           set -euo pipefail
           build="$RUNNER_TEMP/build"
@@ -100,7 +105,42 @@ jobs:
           echo "SSH to production failed" >&2
           exit 1
 
+      - name: Create and verify a new demo workstation
+        if: inputs.demo_fixture
+        env:
+          SELECTION: ${{ secrets.LAB_SHOWCASE_ONCE_8147 }}
+        run: |
+          set -euo pipefail
+          [[ "$SELECTION" =~ ^lab-[a-f0-9]{8}:[a-zA-Z0-9]{20}$ ]]
+          file=$(ssh lj-prod 'set -eu; systemctl is-active --quiet biobook-demo; mktemp /tmp/lj-check.XXXXXXXX')
+          [[ "$file" =~ ^/tmp/lj-check\.[A-Za-z0-9]{8}$ ]]
+          trap 'ssh lj-prod "unlink -- $file"' EXIT
+          scp deploy/check-demo-fixture.py "lj-prod:$file"
+          ssh lj-prod "chmod 0644 '$file'"
+          printf '%s\n' "$SELECTION" | ssh lj-prod "sudo python3 -I -B '$file'"
+          python3 - <<'PYTHON'
+          import os, urllib.request as web, urllib.parse as url, http.cookiejar as cookies
+          name,pw=os.environ['SELECTION'].split(':')
+          class LocalRedirect(web.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  if not newurl.startswith('https://labjournal.tech/demo/'):
+                      raise RuntimeError('Unexpected origin')
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          base='https://labjournal.tech/demo'
+          client=web.build_opener(LocalRedirect(),web.HTTPCookieProcessor(cookies.CookieJar()))
+          form=url.urlencode(dict(username=name,password=pw)).encode()
+          with client.open(web.Request(base+'/login',data=form,headers={'Origin':'https://labjournal.tech'}),timeout=30) as resp:
+              assert resp.url == base+'/dashboard?user='+name
+          print('DEMO_NEW_PASSWORD_LOGIN_OK')
+          for path,marker in [('analytics?report=tracking','LAB-102'),('lab-comparison','10,00'),
+                              ('equipment-reports','Спектрофотометр СФ-01'),('lab-schedule?tab=tempo','Отработанные часы')]:
+              with client.open(base+'/'+path,timeout=30) as r:
+                  assert url.parse_qs(url.urlparse(r.url).query)['user']==[name]
+                  assert marker in r.read().decode()
+          print('DEMO_CUSTOMER_PAGES_OK')
+          PYTHON
       - name: Activate only the demo and check public routes
+        if: ${{ !inputs.demo_fixture }}
         run: |
           set -euo pipefail
           curl -fsSL --retry 2 --max-time 25 https://labjournal.tech/ -o /dev/null
