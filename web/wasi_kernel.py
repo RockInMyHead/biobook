@@ -1,4 +1,4 @@
-"""One isolated demo cell on macOS. No host paths or callbacks are granted to the guest."""
+"""One isolated demo cell in WebAssembly. No host paths or callbacks are granted to the guest."""
 import json
 from pathlib import Path
 import sys
@@ -73,6 +73,12 @@ if __name__ == "__main__":
         output, error = execute(b'{"code":"print(42)","meta":{}}', str(cache), "")
         if error or output.strip() != "42":
             raise SystemExit("Demo WASI warmup failed")
+        if compiled.is_dir():
+            from wasi_python.runner import stats
+            counts = stats()
+            if counts.get("loaded") != 1 or counts.get("compiled", 0):
+                raise SystemExit("WASI cache could not be reused")
+            print("WASI: loaded=1 compiled=0")
         sys.exit(0)
     output, error = execute(sys.stdin.buffer.read(), *sys.argv[1:])
     print(json.dumps({"output": output, "error": error}, ensure_ascii=False))

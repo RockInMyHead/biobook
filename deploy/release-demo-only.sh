@@ -63,28 +63,18 @@ echo DEMO_RUNTIME_INSTALLED
 chmod -R a+rX "$release"
 test -f "$release/web/app.py"
 test ! -e "$release/web/data"
-# Compile before stopping the old service. The transient unit gets its own user,
-# a private working directory and a cap that reserves memory for the website.
-available_mb=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
-limit=$((available_mb - 768))
-if ((limit > 4096)); then limit=4096; fi
-if ((limit < 2048)); then echo "Insufficient spare memory for WASI compilation"; exit 1; fi
-echo "DEMO_PRECOMPILE_LIMIT_MB=$limit"
-unit="bb-demo-build-${id:41}"
-build=/var/cache/$unit
-systemd-run --quiet --wait --collect --pipe --unit="$unit" \
-    -p DynamicUser=yes -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes \
-    -p PrivateNetwork=yes -p CacheDirectory="$unit" -p CacheDirectoryMode=0700 \
-    -p WorkingDirectory="$build" -p "MemoryMax=${limit}M" -p CPUQuota=150% \
-    -p Nice=10 -p RuntimeMaxSec=300 -p UMask=0077 \
-    -E RAYON_NUM_THREADS=1 -E MALLOC_ARENA_MAX=1 -E MALLOC_TRIM_THRESHOLD_=131072 \
-    "$wasi_python" -I -B "$release/web/wasi_kernel.py" --warmup
+# Only accept the runner's compiled module from this release.
 install -d -m 0755 "$release/precompiled"
-for binary in "$build"/data/.wasi-cache/*.cwasm; do
+for binary in "$stage"/precompiled/*.cwasm; do
     [[ -f $binary && ! -L $binary ]]
     install -m 0644 "$binary" "$release/precompiled/"
-    rm -f -- "$binary"
 done
+(cd "$release" && sha256sum --quiet --check "$stage/manifest")
+systemd-run --wait --collect --pipe -p DynamicUser=yes -p PrivateTmp=yes \
+    -p ProtectSystem=strict -p ProtectHome=yes -p PrivateNetwork=yes \
+    -p WorkingDirectory=/tmp -p MemoryMax=1536M -p CPUQuota=150% \
+    -p RuntimeMaxSec=45 -p UMask=0077 \
+    "$wasi_python" -I -B "$release/web/wasi_kernel.py" --warmup
 echo DEMO_PRECOMPILE_OK
 db=/var/lib/biobook-demo/data/db.sqlite
 test -s "$db"

@@ -44,6 +44,23 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Compile the WASI module on the runner
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/build"
+          mkdir -p "$build/web"
+          cp deploy/prepare-demo-runtime.sh "$build/"
+          cp web/wasi_kernel.py "$build/web/"
+          cd "$build"
+          bash prepare-demo-runtime.sh python3
+          host=$(find python -mindepth 3 -maxdepth 3 -path '*/bin/python3.12' -print -quit)
+          RAYON_NUM_THREADS=2 "$host" -I -B web/wasi_kernel.py --warmup
+          mkdir precompiled
+          mv data/.wasi-cache/*.cwasm precompiled/
+          find runtime/wasmtime runtime/wasi_python precompiled -type f ! -name '*.pyc' -print0 | sort -z | xargs -0 sha256sum > manifest
+          timeout 20 "$host" -I -B web/wasi_kernel.py --warmup
+          echo WASI_CACHE_RELOAD_OK
+
       - name: Setup SSH
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -108,13 +125,12 @@ jobs:
           python=$(ssh lj-prod "systemctl show -p ExecStart --value biobook-demo" | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
           [[ "$python" =~ ^/[a-zA-Z0-9_./-]+/python[0-9.]*$ ]]
           if ! timeout 240 ssh lj-prod "bash '$stage/prepare-demo-runtime.sh' '$python'"; then
-            echo "Preparing a portable Python runtime on the runner"
-            mkdir "$RUNNER_TEMP/build"
-            cp deploy/prepare-demo-runtime.sh "$RUNNER_TEMP/build/"
-            bash "$RUNNER_TEMP/build/prepare-demo-runtime.sh" python3
+            echo "Using the runner's portable Python distribution"
             rsync -rltz --timeout=180 "$RUNNER_TEMP/build/"{python,runtime} "lj-prod:$stage/fallback/"
           fi
           echo DEMO_RUNTIME_READY
+          rsync -rltz --timeout=300 "$RUNNER_TEMP/build/"{precompiled,manifest} "lj-prod:$stage/"
+          echo DEMO_CACHE_TRANSFERRED
           switched=yes
           ssh lj-prod "sudo bash '$script' install '$release'"
           site=https://labjournal.tech
