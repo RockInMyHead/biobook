@@ -1,0 +1,59 @@
+<header class="lj-hero" id="ocr">
+    <div class="lj-hero-art" aria-hidden="true">
+        <div class="lj-model lj-model--book"></div>
+        <div class="lj-model lj-model--calculator"></div>
+        <div class="lj-model lj-model--folder"></div>
+        <img class="hero-spark" src="{{ assets }}/6bde338cd0bb94f0.png" alt="">
+    </div>
+    <nav id="heroNav" class="lj-nav" aria-label="Основное">
+        <a class="lj-brand" href="{{ base_path }}/">
+            <img src="{{ assets }}/59f2c934f3b869b3.svg" alt="">Lab-Journal
+        </a>
+        <div id="heroNavPanel" class="lj-links">
+            <a href="#journal"><span class="lj-icon lj-icon--book" aria-hidden="true"></span>Журнал</a>
+            <a href="#lectures"><span class="lj-icon lj-icon--mic" aria-hidden="true"></span>Лекции</a>
+            <a href="#chat"><span class="lj-icon lj-icon--chat" aria-hidden="true"></span>ИИ-чат</a>
+            <a href="#otchet"><span class="lj-icon lj-icon--report" aria-hidden="true"></span>Отчёт и слайды</a>
+            {% if not demo_mode %}
+            <a href="#ceny"><img width="19" height="19" src="{{ assets }}/5c39d2618ad892dd.png" alt="">Тарифы</a>
+            {% endif %}
+            <a href="{{ base_path }}/dlya-kafedry/#zayavka"><span class="lj-icon lj-icon--group" aria-hidden="true"></span>Для кафедр</a>
+            <a class="lj-compact" href="#faq">Частые вопросы</a>
+            {% if not landing_user %}<a class="lj-compact lj-signup" href="{{ cta_url }}">Начать бесплатно</a>{% endif %}
+        </div>
+        <div class="lj-account">
+            {% if landing_user %}
+            <a class="lj-signup" href="{{ cta_url }}">Открыть кабинет</a>
+            {% else %}
+            <a href="{{ base_path }}/login">Войти</a>
+            <a class="lj-signup" href="{{ cta_url }}">Начать бесплатно</a>
+            {% endif %}
+            <button type="button" id="heroNavBurger" aria-controls="heroNavPanel" aria-expanded="false" aria-label="Открыть меню"></button>
+        </div>
+    </nav>
+
+    <div class="lj-intro" id="chto-takoe">
+        <h1>Лабораторный <b>журнал с&nbsp;ИИ</b> <span>от идеи до защиты</span></h1>
+        <p>Соберите записи семестра в одном месте.<br>А мы поможем с&nbsp;расчётами, выводами и&nbsp;отчётами по&nbsp;шаблону.</p>
+        <div class="lj-drop" id="photoDrop">
+            <input id="journalPhoto" type="file" accept="image/*" hidden>
+            <svg class="lj-drop-outline" aria-hidden="true"><rect x="0.5" y="0.5" rx="24" fill="none" stroke="currentColor" stroke-dasharray="7 6"/></svg>
+            <button class="lj-button" type="button" id="choosePhoto" aria-describedby="photoHint">
+                Добавить фото <span class="lj-icon lj-icon--add" aria-hidden="true"></span>
+            </button>
+            <p id="photoHint" role="status">или сфотографируете страницу тетради</p>
+        </div>
+    </div>
+</header>
+
+<dialog class="lj-dialog lj-preview" id="photoPreview" aria-labelledby="photoPreviewTitle">
+    <form method="dialog"><button class="lj-close" aria-label="Закрыть">×</button></form>
+    <h2 id="photoPreviewTitle">Фото для новой записи</h2>
+    <img class="ym-hide-content" alt="Выбранная страница тетради">
+    <p>Фото сохранится в этой вкладке на 30 минут. Оно загрузится в журнал, когда вы создадите запись. {% if not landing_user and not demo_mode %}Войдите или создайте аккаунт, чтобы продолжить.{% endif %}</p>
+    <div class="lj-preview-actions">
+        <a class="lj-button" href="{{ cta_url }}">{{ 'Создать запись' if landing_user or demo_mode else 'Начать бесплатно' }}</a>
+        {% if not landing_user and not demo_mode %}<a href="{{ base_path }}/login">Войти</a>{% endif %}
+    </div>
+    <p role="alert"></p>
+</dialog>

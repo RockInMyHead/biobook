@@ -1,0 +1,280 @@
+/* Journal and lecture demonstrations */
+#journal { background: var(--journal-gradient); color: white; }
+#lectures {
+    background:
+        radial-gradient(478px 307.5px at calc(50% + 316px) 50%, rgb(125 211 252 / 29.6%), transparent),
+        var(--lecture-gradient);
+    color: var(--ink);
+    overflow: clip;
+}
+.journal-layout, .lecture-layout {
+    margin-inline: auto;
+    max-width: 1200px;
+    display: grid;
+    grid-template-columns: 469px 660px;
+    gap: 68px;
+    min-height: 754px;
+    padding-top: 38px;
+    align-items: start;
+}
+.lecture-layout { grid-template-columns: 517px 560px; gap: 123px; min-height: 619px; padding-top: 100px; }
+.journal-copy { padding-top: 115px; }
+.lecture-copy { padding-top: 23px; }
+.journal-copy h2, .lecture-copy h2 {
+    font-size: 58px;
+    line-height: 66px;
+    letter-spacing: -.035em;
+    font-weight: 700;
+}
+.journal-copy h2 span { display: block; color: #ffe09e; }
+.lecture-copy h2 span { display: block; color: var(--sky); }
+.journal-copy .lj-button { width: min(100%, 310px); }
+.journal-copy > p, .lecture-copy > p {
+    font-size: 20px;
+    line-height: 30px;
+    letter-spacing: -.0085em;
+    color: #e6f6ff;
+    margin: 26px 0 34px;
+}
+.lecture-copy > p { margin: 23px 0 32px; color: #334a60; white-space: pre-wrap; }
+.journal-trial, .journal-pilot {
+    font-size: 14px;
+    letter-spacing: -.01em;
+}
+.journal-trial {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 500;
+    color: #ddf2ff;
+    margin-top: 13px;
+    line-height: 20px;
+}
+.journal-trial .lj-icon { --icon-size: 17px; }
+.journal-pilot { display: block; width: fit-content; margin-top: 36px; line-height: 17px; color: white; }
+.journal-pilot strong {
+    margin-top: 3px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 20px;
+    letter-spacing: -.015em;
+}
+.journal-pilot .lj-icon { --icon-size: 18px; }
+.journal-pilot:hover strong, .lecture-next:hover { text-decoration: underline; }
+.lecture-copy .lj-button {
+    width: min(100%, 334px);
+    height: 60px;
+    padding-inline: 22px;
+    font-size: 18px;
+    line-height: 23px;
+    letter-spacing: -.019em;
+}
+
+/* The four steps and their editor views are the original Lab-Journal illustrations. */
+.journal-demo {
+    position: relative;
+    width: 100%;
+    border-radius: 26px;
+    background: white;
+    color: var(--ink);
+    box-shadow: 0 14px 36px #043a6030;
+}
+.journal-star {
+    position: absolute;
+    z-index: 1;
+    right: 7.05%;
+    top: -22.45px;
+    width: 30.77px;
+    height: 31.55px;
+    pointer-events: none;
+}
+.journal-tree, .journal-note { border-radius: inherit; overflow: hidden; }
+.journal-demo.is-reading .journal-tree { visibility: hidden; }
+.journal-caption {
+    min-height: 78px;
+    padding: 12px 28px;
+}
+.journal-caption h3 { font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -.04em; }
+.journal-caption p {
+    margin-top: 1px;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 21px;
+    letter-spacing: -.0185em;
+    color: #0369a1;
+}
+.journal-map { position: relative; max-height: 604px; }
+.journal-map img, .journal-note img { display: block; width: 100%; height: auto; }
+.journal-note { position: absolute; inset: 0; }
+.journal-demo button {
+    position: absolute;
+    border-radius: 12px;
+    background: transparent;
+    cursor: pointer;
+}
+.journal-demo button:hover { box-shadow: inset 0 0 0 2px #0284c785; }
+.journal-demo button:focus-visible { outline: 3px solid #027ab8; outline-offset: -3px; }
+.journal-demo .journal-step { width: 33.25%; height: 27.39%; top: 37.03%; }
+.journal-demo .journal-step--goal { top: 4.05%; left: 26.98%; width: 36.7%; }
+.journal-step--open { left: 10.61%; }
+.journal-step--covered { left: 46.93%; }
+.journal-demo .journal-step--result { top: 69.87%; left: 27.27%; width: 36.36%; }
+.journal-back { top: 0; left: .25%; width: 7.03%; height: 7.67%; min-width: 44px; min-height: 44px; }
+
+.lecture-label, .lecture-clip h3 {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 18px;
+    line-height: 25px;
+    font-weight: 600;
+    letter-spacing: -.017em;
+    color: #0369a1;
+}
+.lecture-copy .lecture-label { margin-bottom: 23px; }
+.lecture-copy .lj-icon--mic { --icon-size: 27px; }
+.lecture-example {
+    --gutter: 32px;
+    position: relative;
+    width: 100%;
+    background: white;
+    border-radius: 34px;
+    padding: 0 var(--gutter) 21px;
+    box-shadow: 0 5px 14px -4px #0c4a6e0f, 0 26px 60px -10px #07598529;
+}
+.lecture-mic, .lecture-star, .lecture-star-small { position: absolute; pointer-events: none; }
+.lecture-mic {
+    width: 194px;
+    aspect-ratio: 1;
+    right: -77px;
+    top: -73px;
+    transform: rotate(3deg);
+    background: linear-gradient(120deg, #00c9fb 13.397%, #009af1 50%, #1469f7 86.603%),
+                url("176f865586b95f86.png") center / cover;
+    background-blend-mode: hue;
+    mask: url("3e24b05a8588d54d.png") center / contain no-repeat;
+}
+.lecture-star { top: -44.73px; right: 92px; width: 50px; height: 51.27px; transform: rotate(9deg); }
+.lecture-star-small { bottom: 53.8px; left: -30.7px; width: 41.35px; height: 42.4px; transform: rotate(-7deg); }
+.lecture-clip {
+    height: 122px;
+    padding: 19px var(--gutter) 0;
+    margin-inline: calc(-1 * var(--gutter));
+    border-radius: 34px 34px 0 0;
+    background: linear-gradient(90deg, #0369a1, #0284c7 58%, #38bdf8);
+}
+.lecture-clip h3 { color: white; line-height: 25px; gap: 10px; letter-spacing: -.02em; white-space: pre; }
+.lecture-clip .lj-icon { --icon-size: 24px; background-color: #effaff; border-radius: 50%; box-shadow: 0 0 0 4px #effaff; margin: 4px; }
+.lecture-wave {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: calc(100% - 46px);
+    height: 55.5px;
+}
+.lecture-wave span {
+    background: white;
+    border-radius: 3px;
+    width: .8%;
+    height: calc(var(--amplitude) * 1px);
+    opacity: calc(.385 + var(--amplitude) * .023);
+}
+.lecture-transcript {
+    padding: 22px 0;
+    border-bottom: 1px solid #d8e9f4;
+}
+.lecture-transcript .lecture-label { font-size: 16px; line-height: 21px; gap: 8px; margin-bottom: 11px; }
+.lecture-transcript .lj-icon { --icon-size: 23px; }
+.lecture-transcript p { font-size: 21px; line-height: 28px; font-weight: 500; letter-spacing: -.025em; }
+.lecture-transcript strong { font-weight: 600; }
+.lecture-exchange {
+    padding-top: 21px;
+    min-height: 148px;
+    font-size: 17.5px;
+    line-height: 23px;
+    letter-spacing: -.018em;
+}
+.lecture-question {
+    width: fit-content;
+    background: #e0f2fe;
+    border-radius: 21px 21px 5px 21px;
+    padding: 12px 18px;
+    margin-left: 171px;
+    font-weight: 500;
+}
+.lecture-answer { display: flex; gap: 12px; margin-top: 20px; }
+.lecture-answer .lj-icon { --icon-size: 25px; }
+.lecture-exchange--blue .lecture-question { margin-left: 215px; }
+.lecture-exchange--blue .lecture-answer {
+    align-items: center;
+    font-size: 27px;
+    line-height: 36px;
+    font-weight: 600;
+    letter-spacing: -.03em;
+}
+.lecture-example .lecture-next {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    margin-left: 37px;
+    color: #0369a1;
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+    letter-spacing: -.018em;
+    text-align: left;
+}
+.lecture-next .lj-icon { --icon-size: 18px; }
+@media (prefers-reduced-motion: no-preference) {
+    @keyframes journal-dissolve { from { opacity: 0; } }
+    .journal-note:not([hidden]) { animation: journal-dissolve .16s ease-in-out; }
+    .lecture-exchange:not([hidden]) { animation: journal-dissolve .18s ease-in-out; }
+}
+@media (max-width: 1023px) {
+    .journal-layout, .lecture-layout {
+        grid-template-columns: minmax(0, 1fr);
+        min-height: auto;
+        max-width: 708px;
+        gap: 44px;
+        padding: 42px 24px 32px;
+    }
+    .lecture-layout { max-width: 608px; gap: 64px; }
+    .journal-copy, .lecture-copy { padding: 0; }
+    .journal-copy h2, .lecture-copy h2 { font-size: clamp(29px, 9vw, 50px); line-height: 1.12; }
+    .journal-copy > p, .lecture-copy > p { font-size: 18px; line-height: 1.45; margin: 18px 0 24px; white-space: normal; }
+    .journal-pilot { margin-top: 24px; }
+    .lecture-label, .lecture-clip h3 { font-size: 16px; }
+    .lecture-copy .lecture-label { margin-bottom: 14px; }
+    .lecture-mic { width: 132px; top: -52px; right: -20px; }
+    .lecture-star { right: 86px; }
+    .lecture-star-small { left: -18px; }
+    .lecture-question, .lecture-exchange--blue .lecture-question { margin-left: auto; }
+    .lecture-transcript p { font-size: 19px; line-height: 1.35; }
+}
+@media (max-width: 520px) {
+    .journal-layout, .lecture-layout { padding-inline: 16px; }
+    .journal-copy .lj-button, .lecture-copy .lj-button {
+        font-size: clamp(14px, 4.3vw, 17px);
+        padding-inline: 16px;
+        max-width: 100%;
+    }
+    .journal-caption { padding: 14px 16px; }
+    .journal-caption h3 { font-size: 21px; line-height: 26px; }
+    .journal-caption p { font-size: 13px; }
+    .lecture-example { --gutter: 18px; }
+    .lecture-clip { height: 104px; padding-top: 12px; }
+    .lecture-clip h3 { font-size: 14px; }
+    .lecture-mic { width: 100px; top: -54px; right: -12px; }
+    .lecture-star { width: 30px; height: auto; top: -26px; right: 84px; }
+    .lecture-star-small { width: 28px; height: auto; left: -11px; }
+    .lecture-wave { width: 100%; }
+    .lecture-transcript { padding-block: 18px; }
+    .lecture-transcript p { font-size: 17px; }
+    .lecture-exchange { font-size: 16px; min-height: 168px; }
+    .lecture-exchange--blue .lecture-answer { font-size: 21px; line-height: 1.25; }
+    .lecture-example .lecture-next { margin-left: 0; font-size: 15px; }
+}

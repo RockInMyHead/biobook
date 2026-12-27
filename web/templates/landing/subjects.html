@@ -1,0 +1,244 @@
+{% macro states(data, result) -%}
+<span class="study-data">{{ data }}</span><span class="study-result">{{ result }}</span>
+{%- endmacro %}
+
+{% macro study(key, title, intro, explanation, question, answer, action) %}
+<article class="study" id="study-{{ key }}" role="tabpanel" aria-labelledby="subject-{{ key }}"
+         {% if key != 'chemistry' %}hidden{% endif %}>
+    <div class="study-top">
+        <p><span class="lj-icon lj-icon--book" aria-hidden="true"></span>Демонстрационная работа</p>
+        <div class="study-switch" role="group" aria-label="Вид работы">
+            <button type="button" aria-pressed="true" data-show="data">{{ 'Мой проект' if key == 'project' else 'Данные' }}</button>
+            <button type="button" aria-pressed="false" data-show="result">{{ 'Новый план' if key == 'project' else 'Результат' }}</button>
+        </div>
+    </div>
+    <h3>{{ title }}</h3>
+    <p class="study-intro">{{ states(intro, explanation) }}</p>
+    <div class="study-materials">{{ caller() }}</div>
+    <div class="study-action">
+        <p aria-live="polite">{{ states(question, answer) }}</p>
+        <button type="button" data-toggle>
+            {{ states(action, 'Убрать этап' if key == 'project' else 'Вернуться к данным') }}
+            <span class="lj-icon lj-icon--arrow-white" aria-hidden="true"></span>
+        </button>
+    </div>
+</article>
+{% endmacro %}
+
+{% macro sample(label, value, caption) %}
+<figure class="study-sample">
+    <div class="study-photo"><span>{{ label }}</span></div>
+    <figcaption><strong>{{ value }}</strong>{{ caption }}</figcaption>
+</figure>
+{% endmacro %}
+
+{% macro chart(title, ticks, x_label, x_values, y_label, y_values, heights, shade, line, marker, guide='', result='') %}
+<div class="study-analysis study-chart">
+    <h4>{{ title }}</h4>
+    <div class="study-plot" aria-hidden="true">
+        {% for tick in ticks %}
+        <div class="study-gridline" style="top:{{ 100 * loop.index0 / (loop.length-1) }}%"><span>{{ tick }}</span></div>
+        {% endfor %}
+        <div class="study-area" style="background-image:url('{{ assets }}/{{ shade }}.svg')"></div>
+        <div class="study-line" style="background-image:url('{{ assets }}/{{ line }}.svg')"></div>
+        {% for x in x_values %}
+        <div class="study-point" style="left:{{ 100 * loop.index0 / (loop.length-1) }}%">
+            <img src="{{ assets }}/{{ marker }}.svg" alt="" style="bottom:{{ heights[loop.index0] }}%">
+            {% if not guide %}<b style="bottom:{{ heights[loop.index0] }}%">{{ y_values[loop.index0] }} см</b>{% endif %}
+            <span>{{ 'День ' if not guide else '' }}{{ x }}</span>
+        </div>
+        {% endfor %}
+        {% if guide %}
+        <div class="study-result study-guide" style="background-image:url('{{ assets }}/{{ guide }}.svg')">
+            <img src="{{ assets }}/31ca09637eaef903.svg" alt=""><b>{{ result }}</b>
+        </div>
+        {% endif %}
+    </div>
+    <table aria-label="{{ title }}">
+        {% for label, values in [(x_label, x_values), (y_label, y_values)] %}
+        <tr><th scope="row">{{ label }}</th>{% for value in values %}<td>{{ value }}</td>{% endfor %}</tr>
+        {% endfor %}
+    </table>
+</div>
+{% endmacro %}
+
+<section class="subjects" aria-labelledby="subjects-title">
+    <h2 id="subjects-title">Выберите нужный <span>предмет</span></h2>
+    <div class="subjects-example">
+        <div class="subjects-list" role="tablist" aria-label="Предметы" aria-orientation="vertical">
+            {% for key, label in [
+                ('chemistry', 'Химия'), ('biology', 'Биология'), ('physics', 'Физика'),
+                ('engineering', 'Инженерия'), ('it', 'IT'), ('geology', 'Геология'),
+                ('psychology', 'Психология'), ('ecology', 'Экология'), ('project', 'Другая специальность')
+            ] %}
+            <button type="button" id="subject-{{ key }}" role="tab" aria-controls="study-{{ key }}"
+                    aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ 0 if loop.first else -1 }}">
+                <span class="subjects-icon" aria-hidden="true"></span>{{ label }}
+                <span class="lj-icon lj-icon--arrow-white" aria-hidden="true"></span>
+            </button>
+            {% endfor %}
+        </div>
+
+        {% call study('chemistry', 'Какова концентрация раствора?',
+            'Калибровочный график построен по четырём эталонным растворам.',
+            'При оптической плотности 0,45 точка лежит посередине между двумя эталонами.',
+            'Проба между эталонами 2 и 4 мг/л', 'C = 0,45 / 0,15 = 3 мг/л', 'Найти концентрацию') %}
+            {{ sample('Эталоны', states('A = 0,45', '3 мг/л'), states('Оптическая плотность пробы', 'Концентрация пробы')) }}
+            {{ chart('Оптическая плотность и концентрация, мг/л', ['0,90', '0,60', '0,30', '0'],
+                'C, мг/л', [0, 2, 4, 6], 'A', ['0', '0,30', '0,60', '0,90'], [0, 33.333, 66.667, 100],
+                'a7439a3d7cc2075a', 'e910733b25a63e23', 'f8816b6d8bd22177', '1f6d098e606a0114', '3 мг/л') }}
+        {% endcall %}
+
+        {% call study('biology', 'Как быстро растёт фасоль?',
+            'Высоту одного и того же ростка измеряли каждые два дня.',
+            'На 4-й день росток достиг 3 см, а на 8-й — уже 10 см.',
+            'Промежуточный замер на 6-й день — 7 см', 'В среднем росток прибавлял 1,75 см в день', 'Построить график') %}
+            <div class="study-data study-pair">
+                {{ sample('День 4', '3 см', 'Первый замер') }}
+                {{ sample('День 8', '10 см', 'Новые листья') }}
+            </div>
+            <div class="study-result study-growth">
+                {{ sample('Дневник роста', '+7 см', 'За четыре дня') }}
+                {{ chart('Высота ростка, см', [12, 8, 4, 0], 'День', [4, 6, 8], 'Рост, см', [3, 7, 10], [25, 58.333, 83.333],
+                    'aef95e2adf5c98ae', 'ee525bb322251bfd', 'd97ceabc66df32f5') }}
+            </div>
+        {% endcall %}
+
+        {% call study('physics', 'Сколько длится одно колебание?',
+            'Груз на пружине. В каждой серии измерили время десяти колебаний.',
+            'Среднее время серии разделили на число колебаний.',
+            'Среднее время серии — 14,2 с', 'Период с погрешностью — (1,42 ± 0,01) с', 'Рассчитать период') %}
+            {{ sample('Пружина с грузом', states('10 колебаний', '1,42 с'), states('В каждой серии', 'Средний период')) }}
+            <div class="study-analysis study-physics">
+                <div class="study-data">
+                    <h4>Время 10 колебаний</h4>
+                    <div class="study-time">
+                        {% for time in ['14,1', '14,2', '14,3'] %}
+                        <p>Серия {{ loop.index }}<strong>{{ time }} с</strong></p>
+                        {% endfor %}
+                    </div>
+                    <strong>Период&nbsp; T = t / N</strong>
+                    <p>Время серии делим на число колебаний</p>
+                </div>
+                <div class="study-result">
+                    <h4>Период и погрешность</h4>
+                    <strong>T = 14,2 / 10 = 1,42 с</strong>
+                    <b>ΔT = (1,43 − 1,41) / 2 = 0,01 с</b>
+                    <p>Погрешность оценили по половине размаха трёх значений периода.</p>
+                </div>
+            </div>
+        {% endcall %}
+
+        {% call study('engineering', 'Какую нагрузку выдержит образец?',
+            'Металлическую полосу растягивали с шагом в один миллиметр.',
+            'Пик нагрузки приходится на удлинение 4 мм. Затем сила уменьшается.',
+            'При каком удлинении сила максимальна?', 'После пика нагрузка упала с 8 до 5 кН', 'Найти максимум') %}
+            {{ sample('Испытание на растяжение', states('0–5 мм', '8 кН'), states('Удлинение образца', 'Максимальная нагрузка')) }}
+            {{ chart('Нагрузка, кН  /  Удлинение, мм', [10, 8, 6, 4, 2, 0], 'Δl, мм', [0, 1, 2, 3, 4, 5],
+                'F, кН', [0, 2, 4, 6, 8, 5], [0, 20, 40, 60, 80, 50],
+                '1d53f2e4d90043c1', 'b8b12a7eaa396490', 'f8816b6d8bd22177', '1bc59f5b252fd839', '8 кН') }}
+        {% endcall %}
+
+        {% call study('it', 'Какая сортировка быстрее?',
+            'Два алгоритма сортируют копии одного и того же массива.',
+            'Время вызова каждой функции перевели из секунд в миллисекунды.',
+            'Сколько миллисекунд заняла сортировка?', 'В этом тесте sorted быстрее в 800 раз', 'Сравнить время') %}
+            <div class="study-code">
+                <p>{% for dot in ['462a635448ea2dbb', '0664c5076c908253', '7b0036750b10d61c'] %}
+                    <img src="{{ assets }}/{{ dot }}.svg" alt="">{% endfor %}sort.py</p>
+                <pre><code><span>from timeit import timeit</span>
+
+<span>for f in (bubble_sort, sorted):</span>
+    run = lambda: f(data.copy())
+    sec = timeit(run, number=1)
+    <span>print(f.__name__, sec * 1000)</span></code></pre>
+            </div>
+            <div class="study-analysis study-comparison">
+                <h4>{{ states('Два алгоритма', 'Время сортировки, мс') }}</h4>
+                <p><code>bubble_sort</code>{{ states('Пузырьковая', '1 200 мс') }}</p>
+                <p><code>sorted</code>{{ states('Встроенная', '1,5 мс') }}</p>
+                <strong>{{ states('10 000 чисел в массиве', '1 200 / 1,5 = 800') }}</strong>
+            </div>
+        {% endcall %}
+
+        {% call study('geology', 'Чем отличаются эти породы?',
+            'В полевом журнале для каждого образца сохранили фото, цвет и размер зёрен.',
+            'В этих образцах хорошо видна разница в размере зёрен.',
+            'Что записано в полевом журнале?', 'У гранита зёрна крупнее, чем у базальта', 'Сверить образцы') %}
+            <div class="study-pair">
+                {% for label, shade, rock, colour, size in [
+                    ('Образец А', 'Светлый', 'Гранит', 'Розовато-серый', 'Крупные'),
+                    ('Образец Б', 'Тёмный', 'Базальт', 'Тёмно-серый', 'Мелкие')
+                ] %}
+                <figure class="study-sample">
+                    <div class="study-photo"><span>{{ label }}</span></div>
+                    <figcaption>
+                        <strong>{{ states(shade, rock) }}</strong>
+                        <span class="study-data">{{ size }} зёрна</span>
+                        <dl class="study-result">
+                            <dt>Цвет</dt><dd>{{ colour }}</dd>
+                            <dt>Зёрна</dt><dd>{{ size }}</dd>
+                        </dl>
+                    </figcaption>
+                </figure>
+                {% endfor %}
+            </div>
+        {% endcall %}
+
+        {% call study('psychology', 'Какова медиана времени реакции?',
+            'Десять раз измерили время от вспышки до нажатия клавиши.',
+            'В ряду из десяти значений медиана лежит между пятым и шестым результатами.',
+            'Какие два замера окажутся в середине?', 'Медиана времени реакции — 245 мс', 'Найти медиану') %}
+            <div class="study-analysis study-reactions">
+                <h4>{{ states('Время реакции, мс', 'Два значения в середине ряда') }}<small>10 попыток</small></h4>
+                <ol>
+                    {% for delay in [210, 225, 230, 240, 240, 250, 260, 265, 280, 310] %}
+                    <li style="--delay:{{ delay }}">{{ delay }}</li>
+                    {% endfor %}
+                </ol>
+                <p>
+                    <strong>{{ states('Результаты по возрастанию', '(240 + 250) / 2 = 245 мс') }}</strong>
+                    {{ states('Для медианы нужны два центральных значения', 'Среднее пятого и шестого значений') }}
+                </p>
+            </div>
+        {% endcall %}
+
+        {% call study('ecology', 'Где в реке меньше кислорода?',
+            'В трёх точках реки измерили содержание растворённого кислорода.',
+            'Самое низкое значение зафиксировали у моста, самое высокое — у истока.',
+            'Где зафиксирован минимум?', 'У моста на 1,8 мг/л меньше, чем у истока', 'Сравнить точки') %}
+            {{ sample('Полевые замеры', states('3 точки', '7,4 мг/л'), states('От истока до устья', 'Минимум у моста')) }}
+            <div class="study-analysis study-river">
+                <h4>Кислород в воде, мг/л</h4>
+                {% for location, width, oxygen in [('У истока', 92, '9,2'), ('У моста', 74, '7,4'), ('У устья', 81, '8,1')] %}
+                <p>{{ location }}<span style="--amount:{{ width }}%"></span><b>{{ oxygen }}</b></p>
+                {% endfor %}
+                <strong>{{ states('Температура воды   14 °C  /  19 °C  /  17 °C', 'Разница  9,2 − 7,4 = 1,8 мг/л') }}</strong>
+            </div>
+        {% endcall %}
+
+        {% call study('project', 'Как собрать свой проект?',
+            'Для проекта по акустике запишем, как меняется шум в течение дня.',
+            'В новом плане сначала сравним записи, а потом сформулируем выводы.',
+            'Между замерами и выводами нужен анализ', 'В плане появился этап «Анализ данных»', 'Добавить этап') %}
+            <div class="study-sound">
+                <strong>Шум в библиотеке</strong>Читальный зал
+                <div aria-hidden="true">
+                    {% for height in [6,23.757,18.235,26.569,67.167,86.847,69.49,24.15,33.355,52.952,41.231,16.304,
+                        7.412,19.431,50.214,70.445,58.588,15.5,47.107,75.689,68.397,36.667,7.596,9.34,21.258,41.772,
+                        39.25,6.087,53.52,85.522,81.608,45.585,9.496,32.315,25.579,7.921,18.04,11.236,48.309,
+                        79.062,78.69,43.008,19.715,55.422,58.256,35.037,10.771,8.382,30.431] %}
+                    <i style="height:{{ height }}px"></i>
+                    {% endfor %}
+                </div>
+                <strong>3 записи</strong>Утро, день и вечер
+            </div>
+            <ol class="study-plan">
+                <li><b>1</b>План исследования</li>
+                <li><b>2</b>Замеры шума <small>3 аудио</small></li>
+                <li><button type="button" data-toggle><b>{{ states('+', '3') }}</b>{{ states('Добавить этап', 'Анализ данных') }}</button></li>
+                <li><b>{{ states('3', '4') }}</b>Выводы</li>
+            </ol>
+        {% endcall %}
+    </div>
+</section>

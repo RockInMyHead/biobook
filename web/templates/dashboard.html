@@ -483,6 +483,13 @@
         
         <form action="{{ base_path }}/create_experiment" method="POST" style="min-width:0;max-width:100%;">
             <input type="hidden" name="user" value="{{ user }}">
+            <div id="pendingPhoto" class="mb-4" hidden>
+                <div class="flex items-center gap-3">
+                    <img class="ym-hide-content rounded-lg object-cover" width="64" height="64" alt="Фото с главной страницы">
+                    <span class="text-sm">Фото будет добавлено в первую запись.</span>
+                    <button type="button" class="text-sm underline">Убрать</button>
+                </div>
+            </div>
             <div class="mb-4">
                 <label class="block text-sm font-medium mb-1" style="color: var(--text-secondary);">Название</label>
                 <input type="text" name="name" class="form-input" required placeholder="Например: Определение концентрации белка" autocomplete="off">
@@ -511,6 +518,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<script defer src="{{ base_path }}/static/landing/pending-photo.js" data-base="{{ base_path }}"></script>
 <script>
     const modal = document.getElementById('newExpModal');
     const modalContent = modal ? modal.querySelector('.modal-content') : null;
@@ -531,6 +539,7 @@
     }
 
     function closeMod() {
+        if (modal) modal.dispatchEvent(new Event('cancel'));
         if (typeof closeModalFn === 'function') {
             closeModalFn(modal);
             return;

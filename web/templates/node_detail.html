@@ -2293,6 +2293,7 @@
                     body: formData
                 });
                 const data = await resp.json();
+                if (!resp.ok || !data.url) throw new Error('Ошибка загрузки');
                 insertHtmlIntoEditor(`<p><img src="${data.url}" alt="Uploaded image"></p><p><br></p>`);
                 const editor = getNoteEditor();
                 const imgs = editor ? editor.querySelectorAll('img') : [];
@@ -3502,6 +3503,9 @@
             setTimeout(() => { if (!initLucideIcons()) { /* defer script still loading */ } }, 0);
         }
     </script>
+{% if not is_public_view %}
+    <script defer src="{{ base_path }}/static/landing/pending-photo.js" data-base="{{ base_path }}"></script>
+{% endif %}
 {% include "yandex_metrika.html" %}
 </body>
 </html>

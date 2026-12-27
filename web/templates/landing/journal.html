@@ -1,0 +1,51 @@
+<section id="journal" aria-labelledby="journal-heading">
+    <div class="journal-layout">
+        <div class="journal-copy">
+            <h2 id="journal-heading">У каждого этапа <span>своя запись</span></h2>
+            <p>Свяжите этапы работы на схеме. Добавьте к каждому фото, аудио, код или замеры. Сравните результаты двух опытов.</p>
+            <a class="lj-button lj-button--white" href="{{ cta_url }}">
+                {{ 'Открыть кабинет' if landing_user else 'Создать журнал бесплатно' }}
+                <span class="lj-icon lj-icon--arrow" aria-hidden="true"></span>
+            </a>
+            {% if not demo_mode and not landing_user %}
+            <div class="journal-trial">
+                <span class="lj-icon lj-icon--check" aria-hidden="true"></span>
+                {{ welcome_trial_days }} дней Pro с ИИ-чатом бесплатно
+            </div>
+            {% endif %}
+            <a class="journal-pilot" href="{{ base_path }}/dlya-kafedry/#zayavka">
+                Ведёте курс в вузе?
+                <strong>Обсудить пилот для группы <span class="lj-icon lj-icon--external" aria-hidden="true"></span></strong>
+            </a>
+        </div>
+
+        {% set examples = [
+            ('goal', 'Цель опыта', '2a40b9ed15f9278e.png', 'В какой кружке вода остынет быстрее за 15 минут? В две одинаковые кружки налили по 200 мл воды при 60 °C. Одну накрыли крышкой, вторую оставили открытой.'),
+            ('open', 'Без крышки', '3ffb3a8e67f4267a.png', 'В открытой кружке вода за 15 минут остыла с 60 до 44 °C, на 16 °C.'),
+            ('covered', 'С крышкой', 'c7de92f6fa49380c.png', 'В закрытой кружке вода за 15 минут остыла с 60 до 52 °C, на 8 °C.'),
+            ('result', 'Вывод', '3f06f295c6329fa9.png', 'Через 15 минут вода в закрытой кружке была на 8 °C теплее, чем в открытой. Крышка замедлила остывание.')
+        ] %}
+        <div class="journal-demo">
+            <img class="journal-star" src="{{ assets }}/78b9034989b1df6c.png" alt="" loading="lazy">
+            <div class="journal-tree">
+                <div class="journal-caption">
+                    <h3>Как остывает вода</h3>
+                    <p>Нажмите на этап, чтобы открыть запись</p>
+                </div>
+                <div class="journal-map">
+                    <img src="{{ assets }}/07c4d852119b55d0.png" alt="Схема опыта с двумя кружками воды" width="1564" height="1432" loading="lazy">
+                    {% for key, title, file, summary in examples %}
+                    <button type="button" class="journal-step journal-step--{{ key }}"
+                            aria-label="Открыть запись «{{ title }}»" aria-controls="note-{{ key }}"></button>
+                    {% endfor %}
+                </div>
+            </div>
+            {% for key, title, file, summary in examples %}
+            <div class="journal-note" id="note-{{ key }}" hidden>
+                <button type="button" class="journal-back" aria-label="К этапам работы" aria-describedby="summary-{{ key }}"></button>
+                <img id="summary-{{ key }}" src="{{ assets }}/{{ file }}" alt="{{ title }}. {{ summary }}" width="1564" height="1616" loading="lazy">
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>

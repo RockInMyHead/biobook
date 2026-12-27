@@ -1,0 +1,304 @@
+@font-face {
+    font-family: Inter; font-weight: 100 900; font-display: swap;
+    src: url(inter-latin-wght-normal.woff2) format("woff2");
+}
+@font-face {
+    font-family: Inter; font-weight: 100 900; font-display: swap;
+    src: url(inter-cyrillic-wght-normal.woff2) format("woff2");
+    unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+    font-family: Inter; font-weight: 100 900; font-display: swap;
+    src: url(inter-greek-wght-normal.woff2) format("woff2");
+    unicode-range: U+0370-03FF;
+}
+@font-face {
+    font-family: Inter; font-weight: 100 900; font-display: swap;
+    src: url(inter-extra-wght-normal.woff2) format("woff2");
+    unicode-range: U+2070-209F, U+20BD, U+2103, U+2192, U+2200-22FF;
+}
+@font-face {
+    font-family: "Space Grotesk"; font-weight: 300 700; font-display: swap;
+    src: url(space-grotesk-latin-wght-normal.woff2) format("woff2");
+}
+
+:root {
+    --ink: #0f172a;
+    --sky: #0284c7;
+    --action: #027ab8;
+    --secondary: #475569;
+    --journal-gradient: linear-gradient(90deg, #075985, #027ebe 55%, #21b4ef);
+    --lecture-gradient: linear-gradient(90deg, #f1faff, #e3f5ff 46%, #c2e9ff);
+    --end-gradient: linear-gradient(90deg, #07446d, #03689f 61%, #0a96ce);
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, h4, p, ul, ol, figure, blockquote, dl, dd, table, th, td { margin: 0; padding: 0; }
+body { -webkit-font-smoothing: antialiased; font: 400 16px/1.5 Inter, sans-serif; color: var(--ink); }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { background: none; padding: 0; margin: 0; border: 0; cursor: pointer; }
+a { text-decoration: none; color: inherit; }
+img { display: block; }
+:focus-visible { outline: 3px solid #ed9124; outline-offset: 4px; }
+[hidden] { display: none !important; }
+#main { overflow: clip; }
+#cookieBanner { pointer-events: none; }
+.lj-consent {
+    display: flex; align-items: center; gap: 14px; width: min(420px, calc(100% - 24px));
+    margin: 0 12px 12px auto; border: 1px solid #d8e9f6; border-radius: 20px;
+    background: white; box-shadow: 0 8px 30px #0645671c; padding: 14px 16px;
+    color: var(--secondary); font-size: 12px; line-height: 17px; pointer-events: auto;
+}
+.lj-consent a { color: #0369a1; text-decoration: underline; }
+.lj-consent .lj-button { padding: 10px 15px; font-size: 14px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+@media (min-width: 1024px) and (max-width: 1439px) {
+    #main { zoom: var(--layout-scale, 1); }
+}
+
+/* Each icon is a window onto the original Lab-Journal sprite. */
+.lj-icon {
+    width: var(--icon-size, 22px);
+    height: var(--icon-size, 22px);
+    flex: none; display: inline-block; position: relative; overflow: hidden;
+    vertical-align: middle; pointer-events: none;
+}
+.lj-icon::before {
+    content: ""; position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h);
+    background: url(e45230eb04949907.png) center/100% 100% no-repeat;
+}
+.lj-icon--book { --x: -133.45%; --y: -22.64%; --w: 489.19%; --h: 366.89%; }
+.lj-icon--mic { --x: -126.53%; --y: -235.85%; --w: 465.59%; --h: 349.2%; }
+.lj-icon--chat { --x: -253.07%; --y: -251.71%; --w: 494.2%; --h: 370.65%; }
+.lj-icon--report { --x: -252.36%; --y: -22.3%; --w: 489.19%; --h: 366.89%; }
+.lj-icon--group { --x: -13.75%; --y: -228.44%; --w: 452.5%; --h: 339.38%; }
+.lj-icon--add { --x: -335.14%; --y: -19.66%; --w: 448.3%; --h: 336.22%; }
+.lj-icon--arrow { --x: -17.79%; --y: -135.91%; --w: 485.91%; --h: 364.43%; }
+.lj-icon--arrow-white, .lj-icon--external { --x: -134.56%; --y: -135.91%; --w: 485.91%; --h: 364.43%; }
+.lj-icon--external { transform: rotate(-45deg); }
+.lj-icon--check { --x: -363.91%; --y: -133.11%; --w: 479.47%; --h: 359.6%; }
+.lj-icon--camera { --x: -14.06%; --y: -17.81%; --w: 452.5%; --h: 339.38%; }
+.lj-icon--download { --x: -266.61%; --y: -143.64%; --w: 511.66%; --h: 383.75%; }
+.lj-icon--download-white { --x: -365.67%; --y: -244.33%; --w: 482.67%; --h: 362%; }
+
+.lj-button {
+    --icon-size: 21px;
+    display: inline-flex; justify-content: center; align-items: center; gap: 12px;
+    padding: 18px 25px; border-radius: 100px; color: white; background: var(--action);
+    font-size: 17px; font-weight: 600; line-height: 21px; letter-spacing: -.02em;
+    transition: filter .15s;
+}
+.lj-button--white { color: #045484; background: white; }
+.lj-button:hover, .lj-signup:hover { filter: brightness(.93); }
+.lj-model {
+    position: absolute; width: var(--size); aspect-ratio: 1; isolation: isolate;
+    pointer-events: none;
+}
+.lj-model::before, .lj-model::after {
+    content: ""; position: absolute; inset: 0;
+    mask: var(--mask) center/contain no-repeat;
+}
+.lj-model::before { background: var(--render) center/cover no-repeat; }
+.lj-model::after {
+    background: linear-gradient(120deg, #00c9fb 13.397%, #009af1 50%, #1469f7 86.603%);
+    mix-blend-mode: hue;
+}
+.lj-model--book { --render: url(f631fb6edd24e47d.png); }
+.lj-model--folder { --render: url(afc05c26ff291cd8.png); }
+.lj-model--calculator { --render: url(05d024a91d552d8f.png); }
+.lj-hero {
+    background: linear-gradient(#ddf3ff, #e5f6ff 67%, #f1f9ff);
+    position: relative; min-height: 726px; isolation: isolate;
+}
+.lj-hero-art, .lj-finish-art { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: clip; }
+.lj-hero-art .lj-model--book {
+    --size: 423px; --mask: url(45f85d855d23aec4.png);
+    left: -102px; top: 70px; filter: drop-shadow(0 28.594px 17.748px #06456721);
+}
+.lj-hero-art .lj-model--calculator {
+    --size: 226px; --mask: url(95b9f329b2a018ae.png);
+    left: 81px; top: 463px; transform: rotate(12deg); filter: drop-shadow(0 12.43px 8.249px #0645671f);
+}
+.lj-hero-art .lj-model--folder {
+    --size: 560px; --mask: url(dd60b26000cd0d15.png);
+    right: -212px; top: 162px; filter: drop-shadow(0 27.572px 17.114px #06456721);
+}
+.hero-spark { position:absolute; top: 100.19px; right: 57.23px; width: 66.35px; height: 68.03px; }
+.lj-nav, .lj-nav a, .lj-links, .lj-account { display: flex; align-items: center; white-space: nowrap; }
+.lj-nav {
+    position: relative; z-index: 2; margin: auto; max-width: 1288px;
+    justify-content: space-between; height: 102px;
+}
+.lj-brand { gap: 8px; font: 700 26px/31px "Space Grotesk", sans-serif; letter-spacing: -.04em; }
+.lj-links { gap: 23px; font-size: 15.5px; font-weight: 500; line-height: 20px; letter-spacing: -.01em; }
+.lj-links a { gap: 6px; min-height: 38px; }
+.lj-nav a:hover:not(.lj-signup) { color: var(--action); }
+.lj-account { gap: 26px; font-size: 15px; line-height: 20px; font-weight: 600; }
+.lj-signup { padding: 13px 20px; border-radius: 100px; color: white; background: var(--ink); }
+#heroNavBurger, .lj-links .lj-compact { display: none; }
+.lj-intro {
+    position: relative; left: 6.5px;
+    display: flex; flex-direction: column; gap: 28px; align-items: center;
+    padding-top: 51px; margin: auto; max-width: 891px; text-align: center;
+}
+.lj-intro h1 { font: 700 66px/74px Inter, sans-serif; letter-spacing: -.036em; }
+.lj-intro h1 b { font-weight: inherit; white-space: nowrap; }
+.lj-intro h1 span { display: block; margin-top: 1px; color: var(--sky); }
+.lj-intro > p, .lj-finish p, .lj-report-heading p { font-size: 20px; line-height: 30px; letter-spacing: -.0085em; color: #405871; }
+.lj-drop {
+    width: min(566px, 100%); display: flex; flex-direction: column; align-items: center; gap: 13px;
+    position: relative; border-radius: 24px; background: #ffffffb8; color: #6cc6f1; padding: 27px 25px;
+    cursor: pointer;
+}
+.lj-drop-outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lj-drop-outline rect { width: calc(100% - 1px); height: calc(100% - 1px); }
+.lj-drop:hover, .lj-drop.dragging { background: white; color: var(--action); }
+.lj-drop .lj-button { --icon-size: 28px; padding-block: 15px; min-width: 215px; }
+.lj-drop p { font-size: 15px; line-height: 20px; font-weight: 500; color: #516982; }
+.lj-drop p.is-error, .lj-preview [role="alert"] { color: #ad2840; }
+.lj-wave { background-size: 100% 100%; background-repeat: no-repeat; }
+.lj-wave--measure { height: 120px; background-image: url(e33746b046b937bf.svg); }
+.lj-wave--journal { overflow: clip; height: 108px; background-image: var(--lecture-gradient); }
+.lj-wave--journal::before {
+    content: ""; display: block; height: 81px; background: var(--journal-gradient);
+    border-radius: 0 0 78px 78px; box-shadow: 0 7px 21px #06427a29;
+}
+.lj-wave--sound { height: 112px; background-image: url(7bc691107d7e1b0e.svg); }
+.lj-wave--sheets { height: 118px; background-image: url(3995b6e64b9b1c58.svg); }
+.lj-wave--arch { height: 122px; background-image: url(8361fbd34d5ed90c.svg); }
+
+.lj-finish {
+    position: relative; isolation: isolate; text-align: center; color: white;
+    background: var(--end-gradient); min-height: 450px; padding: 77px 24px;
+}
+.lj-finish h2 { font: 700 62px/72px Inter, sans-serif; letter-spacing: -.035em; }
+.lj-finish h2 span { color: #ffe298; }
+.lj-finish p { color: #e7f6ff; margin: 19px auto 31px; }
+.trial-details { display: block; width: fit-content; margin: 15px auto 0; white-space: pre;
+    font-size: 15px; font-weight: 500; line-height: 21px; letter-spacing: -.01em; color: #d1edfc; }
+.trial-details:hover { text-decoration: underline; }
+.lj-finish-art .lj-model--book {
+    --size: 366px; --mask: url(5ad2c7cd074effd8.png);
+    left: -74px; top: 60px; transform: rotate(4deg);
+}
+.lj-finish-art .lj-model--folder {
+    --size: 385px; --mask: url(92dc747c715516ab.png);
+    right: -92.5px; top: 29.5px; transform: rotate(-6deg);
+}
+.lj-finish-art img { position: absolute; }
+.spark-first { width: 46.156px; height: 47.327px; top: 35.3px; left: 259px; transform: rotate(7deg); }
+.spark-second { width: 39.425px; height: 40.425px; top: 301.7px; right: 325.2px; transform: rotate(-9deg); }
+.spark-third { width: 25px; height: 25.635px; top: 56.15px; right: 230.5px; transform: rotate(-5deg); }
+
+/* Figma tracks between letters. CSS adds the tracking to the final glyph as well. */
+.lj-intro h1 { padding-right: .036em; }
+.lj-brand { width: 182px; }
+@media (min-width: 1024px) {
+    .lj-account { min-width: 248px; justify-content: flex-end; }
+    .lj-account .lj-signup { min-width: 177px; justify-content: center; }
+    .lj-links { gap: 24px; }
+    .lj-links a:nth-child(3) { margin-right: -1px; }
+    .lj-finish h2 { padding-right: 2px; }
+    .lj-finish p { padding-left: 1px; }
+    .lj-finish .lj-button { min-width: 310px; }
+}
+
+.lj-dialog {
+    color: var(--ink); border: 0; border-radius: 26px; background: white;
+    width: min(95vw, 980px); max-height: 90dvh; padding: 36px;
+    box-shadow: 0 24px 60px #06456729; overscroll-behavior: contain;
+}
+.lj-dialog::backdrop { background: #071e3b66; }
+body:has(.lj-dialog[open]) { overflow: hidden; }
+.lj-dialog h2 { font-size: 32px; line-height: 1.16; letter-spacing: -.03em; margin: 0 32px 20px 0; }
+.lj-close {
+    position: absolute; top: 12px; right: 12px; color: #0369a1; font-size: 26px;
+    width: 40px; height: 40px; border-radius: 50%; background: #eaf7ff;
+}
+.lj-preview { max-width: 560px; }
+.lj-preview > img { width: 100%; height: min(40dvh, 400px); object-fit: contain; background: #f1faff; border-radius: 16px; }
+.lj-preview p:not(:empty) { margin: 18px 0; }
+.lj-preview-actions { display: flex; align-items: center; gap: 22px; font-weight: 600; }
+.lj-info { background: #f1faff; }
+.lj-info a:not(.lj-button) { color: #0369a1; text-decoration: underline; }
+.lj-info nav, .lj-partners { display: flex; gap: 20px; flex-wrap: wrap; margin: 0 0 24px; align-items: center; }
+.lj-info :is(article, details) { background: white; border-radius: 18px; padding: 20px; }
+.lj-info :is(h3, strong) { display: block; font-size: 22px; margin-bottom: 10px; }
+.lj-info p, .lj-info ul { margin-bottom: 12px; }
+.lj-info ul { padding-left: 18px; }
+.lj-info details { margin: 12px 0; }
+.lj-info summary { cursor: pointer; font-weight: 600; }
+.lj-info details p { margin: 10px 0 0; }
+.lj-plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.lj-plans article { display: flex; flex-direction: column; }
+.lj-plans .lj-button { margin-top: auto; font-size: 15px; padding: 12px; }
+.lj-plans .featured { outline: 2px solid var(--action); }
+.lj-info footer { margin-top: 28px; font-size: 14px; color: var(--secondary); }
+.lj-partners { margin: 14px 0 0; }
+.lj-partners img { max-height: 48px; max-width: 170px; object-fit: contain; }
+
+@media (max-width: 1023px) {
+    .lj-hero { min-height: 640px; padding: 0 24px; }
+    .lj-nav { height: 80px; }
+    #heroNavBurger {
+        display: grid; place-content: center; width: 44px; height: 44px; background: white; border-radius: 50%;
+    }
+    #heroNavBurger::before, #heroNavBurger::after {
+        content: ""; width: 20px; height: 2px; border-radius: 1px; margin-block: 3px; background: currentColor;
+    }
+    #heroNavBurger[aria-expanded="true"]::before { transform: translateY(4px) rotate(45deg); }
+    #heroNavBurger[aria-expanded="true"]::after { transform: translateY(-4px) rotate(-45deg); }
+    .lj-links {
+        display: none; position: absolute; right: 0; top: 100%; max-height: calc(100dvh - 100px); overflow: auto;
+        width: min(100%, 330px); padding: 16px; border-radius: 24px; background: white; box-shadow: 0 15px 40px #06456730;
+    }
+    .lj-links.open { display: block; }
+    .lj-links a { min-height: 44px; gap: 12px; padding: 0 12px; }
+    .lj-links .lj-compact { display: flex; justify-content: center; }
+    .lj-intro { padding: 65px 0; left: auto; max-width: min(82vw, 740px); }
+    .lj-intro h1, .lj-finish h2 { font-size: clamp(36px, 5.8vw, 54px); line-height: 1.1; }
+    .lj-intro > p, .lj-finish p, .lj-report-heading p { font-size: 18px; line-height: 1.5; }
+    .lj-hero-art .lj-model--book { --size: 26vw; left: -17vw; top: 18%; }
+    .lj-hero-art .lj-model--calculator { --size: 15vw; top: auto; bottom: 7%; left: -1vw; }
+    .lj-hero-art .lj-model--folder { --size: 35vw; right: -20vw; top: 50%; }
+    .hero-spark { width: 42px; height: auto; top: 12%; right: 5%; }
+    .lj-finish-art .lj-model--book { --size: 25vw; left: -13vw; }
+    .lj-finish-art .lj-model--folder { --size: 30vw; right: -15vw; }
+    .lj-finish { padding: 60px 14vw; min-height: 0; }
+    .spark-first { left: 12%; top: 2%; }
+    .spark-second { right: 12%; top: 70%; }
+    .spark-third { right: 18%; top: 5%; }
+    .lj-wave { height: 8.33vw; }
+    .lj-wave--journal::before { height: 6vw; border-radius: 0 0 6vw 6vw; }
+}
+@media (max-width: 760px) {
+    .lj-plans { grid-template-columns: 1fr; }
+    .lj-dialog { padding: 24px 18px; }
+    .lj-dialog h2 { font-size: 24px; }
+    .lj-preview-actions .lj-button { padding: 14px 16px; font-size: 15px; }
+    .lj-nav { height: 70px; }
+    .lj-brand { font-size: 21px; width: auto; gap: 5px; }
+    .lj-brand img { width: 26px; }
+    .lj-account { gap: 12px; font-size: 14px; }
+    .lj-account .lj-signup:not(:first-child) { display: none; }
+    .lj-account .lj-signup { padding: 10px 12px; }
+    .lj-hero { min-height: 0; padding: 0 16px; }
+    .lj-intro { padding: 52px 0 min(195px, 40vw); gap: 22px; max-width: 540px; }
+    .lj-intro h1, .lj-finish h2 { font-size: clamp(30px, 8.3vw, 44px); }
+    .lj-intro > p, .lj-finish p, .lj-report-heading p { font-size: 16px; }
+    .lj-hero-art .lj-model--calculator { --size: min(29vw, 140px); left: 7%; bottom: 2%; }
+    .lj-hero-art .lj-model--book { --size: min(19vw, 95px); left: -6vw; top: 62px; }
+    .lj-hero-art .lj-model--folder { --size: min(39vw, 185px); top: auto; bottom: 0; right: -2%; }
+    .hero-spark { width: 33px; top: 12%; right: 7%; }
+    .lj-drop { padding: 22px 11px; gap: 10px; }
+    .lj-drop p { font-size: 13px; }
+    .lj-finish { padding: 64px 18px 105px; }
+    .lj-finish-art .lj-model--book { top: auto; bottom: 0; left: -4vw; }
+    .lj-finish-art .lj-model--folder { top: auto; bottom: 0; right: -4vw; }
+    .spark-first { width: 32px; height: auto; top: 5%; }
+    .spark-second { right: 24%; top: 88%; width: 22px; height: auto; }
+    .lj-finish .lj-button { font-size: 16px; padding: 16px; gap: 8px; }
+}
+@media (max-width: 390px) {
+    .lj-hero-art .lj-model--book { left: -9vw; }
+    .lj-account .lj-signup { width: 80px; font-size: 12px; line-height: 14px; white-space: normal; text-align: center; }
+}

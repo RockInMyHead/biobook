@@ -1,0 +1,85 @@
+{% set examples = [
+    {
+        'label': 'Рассчитать долю воды',
+        'question': ['До сушки все образцы весили по 100 г.', 'Какова доля воды в первом?'],
+        'answer': 'После сушки от 100 г почвы осталось 80 г. Разница в 20 г — масса воды. Разделим её на исходную массу образца.',
+        'result': '20 г / 100 г × 100 % = 20 %',
+    },
+    {
+        'label': 'Объяснить результат',
+        'question': ['Почему в первом образце воды больше,', 'хотя после сушки он легче?'],
+        'answer': 'До сушки все три образца весили по 100 г. Первый потерял 20 г, второй — 15 г, третий — 10 г. Чем больше потеря массы, тем больше было воды.',
+        'result': 'В первом образце было 20 г воды',
+    },
+    {
+        'label': 'Написать вывод',
+        'question': ['Сравни три образца и помоги', 'написать вывод для отчёта.'],
+        'answer': 'Доля воды в первом образце составила 20 %, во втором — 15 %, в третьем — 10 %. В первом образце воды вдвое больше, чем в третьем.',
+        'result': 'Больше всего воды в образце № 1',
+    },
+] %}
+<section id="chat" class="lj-chat" aria-labelledby="chat-heading">
+    <h2 id="chat-heading"><span>ИИ LabGPT</span> прямо в журнале</h2>
+    <p class="lj-chat-intro">LabGPT - помощник который знает контекст вашей работы</p>
+
+    <div class="lj-chat-demo">
+        <img class="lj-chat-star lj-chat-star-main" src="{{ assets }}/3e45ca94bd20cc9d.png" loading="lazy" alt="">
+        <img class="lj-chat-star lj-chat-star-small" src="{{ assets }}/cb730f4028bd465e.png" loading="lazy" alt="">
+        <img class="lj-chat-star lj-chat-star-end" src="{{ assets }}/90badc80e59a7042.png" loading="lazy" alt="">
+
+        <div class="lj-chat-data">
+            <p class="lj-chat-subject"><span class="lj-icon lj-icon--book" aria-hidden="true"></span>Экология  /  Полевые записи</p>
+            <h3 id="chat-record">Влажность почвы</h3>
+            <table aria-labelledby="chat-record">
+                <thead>
+                    <tr>
+                        <th scope="col">Образец</th>
+                        <th scope="col">№ 1</th>
+                        <th scope="col">№ 2</th>
+                        <th scope="col">№ 3</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <th scope="row">Сухая масса, г</th>
+                        <td>80</td><td>85</td><td>90</td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="lj-chat-options" role="group" aria-label="Вопросы по записи">
+                {% for example in examples %}
+                <button type="button" aria-controls="chat-example-{{ loop.index }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+                    {{ example.label }}
+                    <span class="lj-icon lj-icon--arrow" aria-hidden="true"></span>
+                    <span class="lj-icon lj-icon--arrow-white" aria-hidden="true"></span>
+                </button>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="lj-chat-panel">
+            <div class="lj-chat-head">
+                <span class="lj-chat-badge"><span class="lj-icon lj-icon--chat" aria-hidden="true"></span></span>
+                <strong>LabGPT</strong>
+                <span>Пример диалога</span>
+            </div>
+            <div aria-live="polite" aria-atomic="true">
+                {% for example in examples %}
+                <div id="chat-example-{{ loop.index }}" class="lj-chat-dialog"{% if not loop.first %} hidden{% endif %}>
+                    <p class="lj-chat-question">{{ example.question[0] }} <br>{{ example.question[1] }}</p>
+                    <p class="lj-chat-answer">
+                        <span class="lj-icon lj-icon--chat" aria-hidden="true"></span>
+                        {{ example.answer }}
+                    </p>
+                    <p class="lj-chat-result">{{ example.result }}</p>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <a href="{{ cta_url }}" target="_blank" rel="noopener" class="lj-button">
+        Попробовать чат с ИИ
+        <span class="lj-icon lj-icon--arrow-white" aria-hidden="true"></span>
+    </a>
+</section>

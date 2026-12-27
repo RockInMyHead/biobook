@@ -1,0 +1,61 @@
+<section id="lectures" aria-labelledby="lectures-heading">
+    <div class="lecture-layout">
+        <div class="lecture-copy">
+            <div class="lecture-label">
+                <span class="lj-icon lj-icon--mic" aria-hidden="true"></span>
+                Транскрибация лекций
+            </div>
+            <h2 id="lectures-heading">Больше слушайте. <span>Меньше пишите.</span></h2>
+            <p>Включите диктофон на лекции,  получите транскрибацию и помощь от ИИ в одном месте</p>
+            <a class="lj-button" href="{{ cta_url }}">
+                {{ 'Открыть кабинет' if landing_user else 'Создать журнал бесплатно' }}
+                <span class="lj-icon lj-icon--arrow-white" aria-hidden="true"></span>
+            </a>
+        </div>
+        <div class="lecture-example">
+            <div class="lecture-mic" aria-hidden="true"></div>
+            <img class="lecture-star" src="{{ assets }}/1e84d8189547fab3.png" alt="" loading="lazy">
+            <img class="lecture-star-small" src="{{ assets }}/308937d92ca09ba8.png" alt="" loading="lazy">
+            <div class="lecture-clip">
+                <h3><span class="lj-icon lj-icon--mic" aria-hidden="true"></span>Химия  /  Индикаторы</h3>
+                <div class="lecture-wave" aria-hidden="true">
+                    {% for height in [
+                        6,10,16,11,23,37,44,26,19,30,18,8,6,12,23,46,54,34,41,23,15,12,6,
+                        5,12,17,14,22,32,22,39,48,29,25,18,10,8,5,8,13,22,34,27,42,52,29,
+                        12,9,15,22,18,8,5,9,19,34,42,33,23,30,15,10,6,9,12,7,5
+                    ] %}
+                    <span style="--amplitude:{{ height }}"></span>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="lecture-transcript">
+                <div class="lecture-label">
+                    <span class="lj-icon lj-icon--book" aria-hidden="true"></span>
+                    Расшифровка
+                </div>
+                <p>«В кислой среде лакмус <strong>краснеет</strong>, а в щелочной становится синим».</p>
+            </div>
+            <div id="lecture-dialogue" aria-live="polite" aria-atomic="true">
+                <div class="lecture-exchange">
+                    <p class="lecture-question">А в нейтральной среде?</p>
+                    <p class="lecture-answer">
+                        <span class="lj-icon lj-icon--chat" aria-hidden="true"></span>
+                        В нейтральной среде лакмус остаётся фиолетовым.
+                    </p>
+                </div>
+                <div class="lecture-exchange lecture-exchange--blue" hidden>
+                    <p class="lecture-question">А если лакмус посинел?</p>
+                    <p class="lecture-answer">
+                        <span class="lj-icon lj-icon--chat" aria-hidden="true"></span>
+                        Среда щелочная
+                    </p>
+                </div>
+            </div>
+            <button type="button" class="lecture-next" aria-controls="lecture-dialogue">
+                <span>А если он посинел?</span>
+                <span hidden>А в нейтральной среде?</span>
+                <span class="lj-icon lj-icon--arrow" aria-hidden="true"></span>
+            </button>
+        </div>
+    </div>
+</section>

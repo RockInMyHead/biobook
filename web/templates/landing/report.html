@@ -1,0 +1,63 @@
+{% macro measurements(handwritten=false) %}
+    {% set results = [(4, 3), (6, 7), (8, 10)] %}
+    <div class="growth-title">
+        <h3>Рост фасоли</h3>
+        <p>Как менялась высота ростка фасоли?</p>
+    </div>
+    <table aria-label="Рост фасоли по дням">
+        <tbody>
+            <tr><th scope="row">День опыта</th>{% for day, cm in results %}<td>{{ day }}</td>{% endfor %}</tr>
+            <tr><th scope="row">Высота, см</th>{% for day, cm in results %}<td>{{ cm }}</td>{% endfor %}</tr>
+        </tbody>
+    </table>
+    <div class="growth-chart" aria-hidden="true">
+        {% for day, cm in results %}
+        <div class="growth-point">
+            <strong>{{ cm }} см</strong>
+            <img src="{{ assets }}/{{ 'be71556d46f0540e' if handwritten else '4ea6a3d544f4d3c6' }}.svg" alt="">
+            <span>День {{ day }}</span>
+        </div>
+        {% endfor %}
+    </div>
+    <div class="growth-summary">
+        <strong>Вывод</strong>
+        <p>За&nbsp;четыре дня росток{% if handwritten %}<br>{% else %} {% endif %}вырос на&nbsp;7&nbsp;см.</p>
+    </div>
+{% endmacro %}
+<section class="lj-report" id="otchet" aria-labelledby="report-title">
+    <div class="lj-report-heading">
+        <h2 id="report-title">Из журнала <span>в отчёт и слайды</span></h2>
+        <p>Превратите записи о&nbsp;росте фасоли в&nbsp;отчёт по&nbsp;шаблону. В&nbsp;Pro подготовьте слайды для&nbsp;защиты.</p>
+    </div>
+    <div class="lj-report-example">
+        <figure class="growth-source">
+            <figcaption><span class="lj-icon lj-icon--camera" aria-hidden="true"></span>Запись в тетради</figcaption>
+            <div class="growth-photo">
+                <div class="growth-paper">
+                    <div class="growth-writing">
+                        <div class="growth-meta"><span>Биология</span><span>Лабораторная № 3</span></div>
+                        {{ measurements(true) }}
+                    </div>
+                </div>
+            </div>
+            <div class="lj-model lj-model--calculator" aria-hidden="true"></div>
+        </figure>
+        <div class="growth-arrow" aria-hidden="true"><span class="lj-icon lj-icon--arrow-white"></span></div>
+        <figure class="growth-result">
+            <figcaption><span class="lj-icon lj-icon--report" aria-hidden="true"></span>Отчёт из журнала</figcaption>
+            <div class="growth-doc">
+                <div class="growth-meta"><b>Lab-Journal</b><span>БИОЛОГИЯ   /   № 3</span></div>
+                {{ measurements() }}
+            </div>
+        </figure>
+    </div>
+    <div class="lj-download">
+        <a class="lj-button" href="{{ assets }}/bean-growth.docx" download="Рост фасоли.docx">
+            <span class="lj-icon lj-icon--download-white" aria-hidden="true"></span>Скачать DOCX
+        </a>
+        <a class="lj-button" href="{{ assets }}/bean-growth.pdf" download="Рост фасоли.pdf">
+            <span class="lj-icon lj-icon--download" aria-hidden="true"></span>Скачать PDF
+        </a>
+    </div>
+    <a class="lj-add-own" href="#ocr"><span class="lj-icon lj-icon--add" aria-hidden="true"></span>Добавить своё фото</a>
+</section>
