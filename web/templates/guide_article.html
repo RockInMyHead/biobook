@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {% set page_url = site_origin ~ base_path ~ '/guides/' ~ article.slug ~ '/' %}
+    {% set conclusion = article.get('conclusion_label') %}
     {% set hero_src = (base_path ~ '/static/' ~ article.hero_image) if article.hero_image else (base_path ~ '/static/og-image.png') %}
     <title>{{ article.seo_title }} - Lab-Journal</title>
     <meta name="description" content="{{ article.description }}">
@@ -17,8 +18,8 @@
     <meta property="og:title" content="{{ article.seo_title }}">
     <meta property="og:description" content="{{ article.description }}">
     <meta property="og:image" content="{{ site_origin }}{{ hero_src }}">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
+    <meta property="og:image:width" content="{{ 1280 if conclusion else 1200 }}">
+    <meta property="og:image:height" content="{{ 720 if conclusion else 630 }}">
     <meta property="og:image:alt" content="{{ article.h1 }} - Lab-Journal">
     <meta property="article:published_time" content="{{ article.published }}">
     <meta property="article:modified_time" content="{{ article.updated }}">
@@ -121,7 +122,7 @@
         nav.crumbs a { color: #0e7490; text-decoration: none; }
         nav.crumbs [aria-current="page"] { color: #5c6570; }
 
-        article.prose {
+        article.prose, .conclusion .prose {
             background: #fff;
             border: 1px solid rgba(29,35,46,.09);
             border-radius: 1.5rem;
@@ -249,6 +250,50 @@
         }
         .guide-cta a:hover { filter: brightness(1.08); }
 
+        {% if conclusion %}
+        .guide-hero { min-height: 0; }
+        .guide-hero::after {
+            background: linear-gradient(95deg, rgba(5,12,21,.76), rgba(5,12,21,.22)),
+                        linear-gradient(0deg, rgba(5,12,21,.8), rgba(5,12,21,.25));
+        }
+        .guide-hero-inner { padding-top: clamp(3rem, 6vw, 5.5rem); }
+        .guide-hero h1 { max-width: 24ch; text-wrap: balance; }
+        .guide-kicker { color: #a5e5fa; font-weight: 700; letter-spacing: .15em; }
+        .guide-lead, .guide-meta, .guide-meta time { color: #ecf1f6; }
+        .guide-meta { line-height: 1.55; }
+        .prose, .guide-hero h1 { overflow-wrap: anywhere; }
+        .prose h2 { scroll-margin-top: 5rem; text-wrap: balance; }
+        .prose h3 { line-height: 1.4; }
+        .prose a, .guide-jumps a { text-decoration: underline; text-underline-offset: .18em; }
+        .prose a:hover, .guide-jumps a:hover { color: #05485b; }
+        .prose blockquote { margin-inline: 0; }
+        .prose caption, .guide-plot figcaption { color: #536272; font-size: .9rem; line-height: 1.5; }
+        .guide-plot { margin: 1.5rem 0; }
+        .guide-plot svg { display: block; width: 100%; max-width: 32rem; margin: 0 auto .75rem; }
+        .guide-jumps { display: flex; flex-wrap: wrap; gap: .55rem 1.2rem; font-size: .94rem; }
+        .guide-jumps a { color: #0e7490; font-weight: 600; }
+        .template-copy {
+            background: transparent; color: #075e76;
+            border: 1px solid #a4ced9; border-radius: .5rem;
+            cursor: pointer; padding: .55rem .8rem; margin: -.5rem 0 .75rem;
+            font: 600 .9rem/1.35 Inter, system-ui, sans-serif;
+        }
+        .template-copy:hover { background: #edf7f9; }
+        @media (max-width: 540px) {
+            .guide-hero::after { background: linear-gradient(180deg, rgba(5,12,21,.62), rgba(5,12,21,.82)); }
+            .wrap { padding: 1.25rem .65rem 2rem; }
+            nav.crumbs { margin-inline: .6rem; }
+            .guide-hero-inner { padding: 2.5rem 1.25rem 1.7rem; }
+            .guide-hero h1 { font-size: clamp(1.65rem, 7.8vw, 2.1rem); line-height: 1.12; }
+            .guide-lead { font-size: 1rem; line-height: 1.5; }
+            .prose, .guide-cta { font-size: 1rem; }
+            .conclusion .prose { padding: 1.15rem; }
+            .prose th, .prose td { padding: .55rem .35rem; letter-spacing: 0; text-transform: none; }
+            .prose th { font-size: .8rem; }
+            .prose table { hyphens: auto; font-size: .87rem; }
+        }
+        {% endif %}
+
         .site-footer {
             margin: 0;
             padding: 2.25rem 1.5rem 2.75rem;
@@ -263,7 +308,7 @@
         .site-footer a:hover { text-decoration: underline; }
     </style>
 </head>
-<body class="has-pub-header">
+<body class="has-pub-header{% if conclusion %} conclusion{% endif %}">
     {% include 'public_site_nav.html' %}
 
     <header class="guide-hero">
@@ -290,19 +335,38 @@
                 <ol>
                     <li><a href="{{ base_path }}/">Lab-Journal</a></li>
                     <li><a href="{{ base_path }}/guides/">Статьи</a></li>
+                    {% if article.get('conclusion_hub') %}
+                    <li><a href="{{ base_path }}/guides/{{ article.conclusion_hub }}/">Вывод лабораторной работы</a></li>
+                    {% endif %}
                     <li><span aria-current="page">{{ article.h1 }}</span></li>
                 </ol>
             </nav>
             <article>
-                <div class="prose">{{ article.body_html | safe }}</div>
+                <div class="prose">
+                    {{ article.body_html | safe }}
+                    {% if article.get('related_conclusions') %}
+                    <h2 id="related">Другие примеры выводов</h2>
+                    <nav class="guide-jumps" aria-labelledby="related">
+                        {% for slug, label in article.related_conclusions %}
+                        <a href="{{ base_path }}/guides/{{ slug }}/">{{ label }}</a>
+                        {% endfor %}
+                    </nav>
+                    {% endif %}
+                </div>
             </article>
             <section class="guide-cta" aria-labelledby="guide-cta-heading">
+                {% if conclusion %}
+                <h2 id="guide-cta-heading">Ваши измерения уже в тетради?</h2>
+                <p>Выберите фото страницы и проверьте снимок. В Lab-Journal можно собрать таблицу, расчёты и вывод в одном отчёте для Word.</p>
+                <a href="{{ base_path }}/#photoDrop" data-guide-photo="{{ article.slug }}">Перейти к выбору фото</a>
+                {% else %}
                 <h2 id="guide-cta-heading">Ведите журнал в Lab-Journal</h2>
                 <p>OCR с фото тетради, версии правок и экспорт отчёта в DOCX/PDF{% if not demo_mode %} - Free 0&nbsp;₽, Pro 319&nbsp;₽/мес{% endif %}.</p>
                 {% if session_user %}
                 <a href="{{ base_path }}/dashboard?user={{ session_user }}">Открыть кабинет</a>
                 {% else %}
                 <a href="{{ start_path }}">Начать бесплатно</a>
+                {% endif %}
                 {% endif %}
             </section>
         </main>
@@ -311,5 +375,8 @@
 {% include "cookie_banner.html" %}
 {% include "yandex_metrika.html" %}
 {% include "visit_activity.html" %}
+{% if conclusion %}
+<script src="{{ base_path }}/static/conclusion-guide.js?v=1" defer></script>
+{% endif %}
 </body>
 </html>

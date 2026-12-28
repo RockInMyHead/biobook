@@ -181,6 +181,16 @@ jobs:
           # Ensure data stays writable by the service user
           sudo chown -R www-data:www-data "$DST/data" || true
 
+          # Dedicated IndexNow verification file, preserved across releases.
+          if ! sudo test -e "$DST/data/indexnow_key.txt"; then
+            sudo -u www-data "$service_python" - "$DST/data/indexnow_key.txt" <<'KEY_PY'
+          import os, secrets, sys
+          os.umask(0o077)
+          with open(sys.argv[1], "x", encoding="ascii") as f:
+              f.write(secrets.token_hex(16))
+          KEY_PY
+          fi
+
           # If AI_HTTP_PROXY is set, mirror to global outbound proxy (YooKassa bypasses proxy in app code).
           ENV=/etc/biobook.env
           if sudo test -f "$ENV"; then
@@ -305,19 +315,23 @@ jobs:
             "$script_dir/seed.py" --web-dir "$web_dir" --provision-public-key "$DEMO_PUBLIC_KEY"
           REMOTE
 
-      - name: IndexNow ping
-        if: ${{ !inputs.demo_public_key && github.event.inputs.skip_indexnow != 'true' }}
+      - name: Notify IndexNow of published guide changes
+        if: ${{ github.event_name == 'push' && !inputs.demo_public_key && !inputs.skip_indexnow }}
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          ssh lj-prod "bash -s" <<'REMOTE'
-          set -euo pipefail
-          KEY=$(sudo grep '^ADMIN_KEY=' /etc/biobook.env | cut -d= -f2- || true)
-          if [ -z "$KEY" ]; then
-            echo "ADMIN_KEY missing — skip IndexNow"
+          # The checkout is shallow. Compare the entire push, including multi-commit pushes.
+          git fetch --no-tags --depth=1 origin "$BEFORE"
+          changed="$RUNNER_TEMP/changed-guides.txt"
+          git diff --no-renames --name-only --diff-filter=AM "$BEFORE" "$GITHUB_SHA" \
+            -- 'web/content/guides/*-body.html' > "$changed"
+          if [[ ! -s "$changed" ]]; then
+            echo "IndexNow skipped, no changed guides"
             exit 0
           fi
-          curl -sS --max-time 60 -X POST \
-            "http://127.0.0.1:3001/lab-admin/indexnow-ping?key=${KEY}" \
-            | head -c 1500 || true
-          echo
-          REMOTE
+          ssh lj-prod 'sudo -n cat /opt/bio-notebook/web/data/indexnow_key.txt' \
+            | python3 scripts/indexnow_guides.py "$changed" \
+            || echo "::warning::IndexNow notification failed after deployment"

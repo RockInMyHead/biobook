@@ -30,7 +30,7 @@ jobs:
       - name: Install minimal runtime deps
         run: |
           python -m pip install --upgrade pip
-          pip install fastapi uvicorn jinja2 python-multipart sqlalchemy httpx nh3
+          pip install fastapi uvicorn jinja2 python-multipart sqlalchemy httpx nh3 beautifulsoup4
           argon2_requirement=$(grep -xE 'argon2-cffi==[^[:space:]]+' requirements.txt)
           qr_requirement=$(grep -xE 'qrcode==[^[:space:]]+' requirements.txt)
           pip install "$argon2_requirement" "$qr_requirement"
@@ -47,6 +47,12 @@ jobs:
           python -m unittest discover -s tests -p 'test_metrika_report.py'
           python -m unittest discover -s tests -p 'test_visit_activity_http.py'
           node --test tests/visit_activity.test.cjs
+
+      - name: Check public guides and IndexNow offline
+        run: |
+          python -m unittest discover -s tests -p 'test_conclusion_guides.py'
+          python -m unittest discover -s ../scripts -p 'test_indexnow_guides.py'
+          node --check static/conclusion-guide.js
 
       - name: Import app
         env:

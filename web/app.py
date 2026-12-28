@@ -3147,6 +3147,7 @@ FAQ_LANDING: list[dict[str, str | bool]] = [
     },
 ]
 
+CONCLUSION_HUB = "vyvod-laboratornoy-raboty"
 GUIDE_ARTICLES: dict[str, dict] = {
     "kak-oformit-otchet-laboratornoy": {
         "slug": "kak-oformit-otchet-laboratornoy",
@@ -3180,14 +3181,92 @@ GUIDE_ARTICLES: dict[str, dict] = {
     "vyvod-laboratornoy-raboty": {
         "slug": "vyvod-laboratornoy-raboty",
         "h1": "Как написать вывод к лабораторной работе",
-        "seo_title": "Вывод лабораторной работы: как написать и примеры",
+        "seo_title": "Вывод лабораторной работы — примеры и шаблоны по цели",
         "title": "Как написать вывод к лабораторной работе",
-        "description": "Структура вывода: цель, результат с единицами, погрешность. Шаблон фразы и учебные примеры для вуза; как проверить расчёты перед выводом в Lab-Journal.",
+        "description": "С каких слов начать вывод и как ответить на вопрос из задания. Четыре шаблона и примеры по физике, химии и биологии с разбором ошибок.",
         "published": "2026-11-11",
-        "updated": "2026-11-11",
+        "updated": "2026-12-28",
         "author": "Команда Lab-Journal",
         "hero_image": "guide-otchet-hero.jpg",
-        "body_html": "",
+        "kicker": "Работа над отчётом",
+        "conclusion_label": "Шаблоны по цели",
+        "keywords": "вывод лабораторной работы, как написать вывод по цели, шаблон вывода, примеры выводов",
+        "body_html": ""
+    },
+    "vyvod-laboratornoy-raboty-po-fizike": {
+        "slug": "vyvod-laboratornoy-raboty-po-fizike",
+        "h1": "Вывод лабораторной работы по физике",
+        "seo_title": "Вывод лабораторной работы по физике — 3 примера",
+        "title": "Вывод лабораторной работы по физике",
+        "description": "Как записать плотность с погрешностью, проверить закон Ома по таблице и объяснить расхождение периода маятника с расчётом.",
+        "published": "2026-12-28",
+        "updated": "2026-12-28",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-ws-cluster-physics.jpg",
+        "kicker": "Измерения и погрешность",
+        "conclusion_label": "Физика",
+        "keywords": "вывод лабораторной работы по физике, плотность тела, закон Ома, период маятника",
+        "body_html": ""
+    },
+    "vyvod-laboratornoy-raboty-po-himii": {
+        "slug": "vyvod-laboratornoy-raboty-po-himii",
+        "h1": "Вывод лабораторной работы по химии",
+        "seo_title": "Вывод лабораторной работы по химии — примеры для школы и вуза",
+        "title": "Вывод лабораторной работы по химии",
+        "description": "Как перейти от наблюдения к выводу в 8–9 классе и на первом курсе. Три примера с лакмусом, белым осадком и расчётом выхода продукта.",
+        "published": "2026-12-28",
+        "updated": "2026-12-28",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-ws-cluster-chemistry.jpg",
+        "kicker": "Наблюдения и реакции",
+        "conclusion_label": "Химия",
+        "keywords": "вывод лабораторной работы по химии, наблюдение и вывод, индикатор, выход продукта",
+        "body_html": ""
+    },
+    "vyvod-laboratornoy-raboty-po-biologii": {
+        "slug": "vyvod-laboratornoy-raboty-po-biologii",
+        "h1": "Вывод лабораторной работы по биологии",
+        "seo_title": "Вывод лабораторной работы по биологии — 3 примера",
+        "title": "Вывод лабораторной работы по биологии",
+        "description": "Как составить вывод по рисунку листа в 5–6 классе, сравнить два образца и объяснить разницу средних значений по измерениям.",
+        "published": "2026-12-28",
+        "updated": "2026-12-28",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-ws-cluster-biology.jpg",
+        "kicker": "Сравнение образцов",
+        "conclusion_label": "Биология",
+        "keywords": "вывод лабораторной работы по биологии, строение листа, сравнение образцов, вывод по рисунку",
+        "body_html": ""
+    },
+    "vyvod-po-tablice-i-grafiku": {
+        "slug": "vyvod-po-tablice-i-grafiku",
+        "h1": "Как сделать вывод по таблице и графику",
+        "seo_title": "Вывод по таблице и графику лабораторной работы с примером",
+        "title": "Как сделать вывод по таблице и графику",
+        "description": "Разбираем график остывания воды. Какие строки таблицы выбрать, как сравнить наклоны двух участков и что написать о максимуме.",
+        "published": "2026-12-28",
+        "updated": "2026-12-28",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-ws-cluster-math.jpg",
+        "kicker": "Вывод лабораторной работы",
+        "conclusion_label": "Таблица и график",
+        "keywords": "вывод по таблице, вывод по графику, скорость охлаждения, анализ результатов",
+        "body_html": ""
+    },
+    "vyvod-esli-gipoteza-ne-podtverdilas": {
+        "slug": "vyvod-esli-gipoteza-ne-podtverdilas",
+        "h1": "Что писать в выводе, если гипотеза не подтвердилась",
+        "seo_title": "Гипотеза не подтвердилась — как написать вывод лабораторной",
+        "title": "Что писать в выводе, если гипотеза не подтвердилась",
+        "description": "Три примера для отчёта. Разбираем, как описать расхождение с прогнозом, недостаточную точность измерений и опыт без результата.",
+        "published": "2026-12-28",
+        "updated": "2026-12-28",
+        "author": "Команда Lab-Journal",
+        "hero_image": "guide-pogreshnost-hero.jpg",
+        "kicker": "Вывод лабораторной работы",
+        "conclusion_label": "Гипотеза не подтвердилась",
+        "keywords": "гипотеза не подтвердилась, отрицательный результат, расхождение с теорией, вывод по опыту",
+        "body_html": ""
     },
     "oformlenie-laboratornoy-raboty-trebovaniya-primer": {
         "slug": "oformlenie-laboratornoy-raboty-trebovaniya-primer",
@@ -3869,6 +3948,27 @@ _ROBOTS_PRIVATE = (
 )
 
 
+def _indexnow_key() -> str:
+    """Only the apex deployment has a dedicated IndexNow verification file."""
+    if BASE_PATH:
+        return ""
+    try:
+        key = Path(DATABASE_DIR, "indexnow_key.txt").read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return ""
+    return key if re.fullmatch(r"[0-9a-f]{32}", key) else ""
+
+
+INDEXNOW_KEY = _indexnow_key()
+if INDEXNOW_KEY:
+    INDEXNOW_PATH = f"/{INDEXNOW_KEY}.txt"
+    SEO_DISCOVERY_PATHS += (INDEXNOW_PATH,)
+
+    @app.get(INDEXNOW_PATH, include_in_schema=False)
+    async def indexnow_proof():
+        return Response(content=INDEXNOW_KEY, media_type="text/plain", headers={"X-Robots-Tag": "noindex"})
+
+
 @app.get("/robots.txt", response_class=Response)
 async def robots_txt():
     sitemap_url = f"{SITE_ORIGIN}{BASE_PATH}/sitemap.xml" if BASE_PATH else f"{SITE_ORIGIN}/sitemap.xml"
@@ -4204,6 +4304,12 @@ def _guide_article_resolved(slug: str) -> dict | None:
     article = dict(base)
     body = _load_guide_body_html(slug) or article.get("body_html", "")
     article["body_html"] = _inject_guide_mid_image(article, body)
+    if article.get("conclusion_label") and slug != CONCLUSION_HUB:
+        article["conclusion_hub"] = CONCLUSION_HUB
+        article["related_conclusions"] = [
+            (a["slug"], a["conclusion_label"]) for a in GUIDE_ARTICLES.values()
+            if a.get("conclusion_label") and a["slug"] != slug and guide_is_public(a)
+        ]
     article.setdefault("h1", article.get("title", ""))
     article.setdefault("seo_title", article.get("title", ""))
     return article
@@ -4219,15 +4325,18 @@ def _guide_article_json_ld(article: dict) -> str:
         image_url = f"{SITE_ORIGIN}{BASE_PATH}/static/{hero}"
     else:
         image_url = f"{SITE_ORIGIN}{BASE_PATH}/static/og-image.png"
+    base = f"{SITE_ORIGIN}{BASE_PATH}"
+    crumbs = [("Lab-Journal", f"{base}/"), ("Статьи", f"{base}/guides/")]
+    if article.get("conclusion_hub"):
+        crumbs.append(("Вывод лабораторной работы", f"{base}/guides/{CONCLUSION_HUB}/"))
+    crumbs.append((headline, page_url))
     graph: list[dict] = [
         {
             "@type": "BreadcrumbList",
             "@id": f"{page_url}#breadcrumb",
             "itemListElement": [
-                {"@type": "ListItem", "position": 1, "name": "Главная", "item": f"{SITE_ORIGIN}/"},
-                {"@type": "ListItem", "position": 2, "name": "Lab-Journal", "item": f"{SITE_ORIGIN}{BASE_PATH}/"},
-                {"@type": "ListItem", "position": 3, "name": "Статьи", "item": f"{SITE_ORIGIN}{BASE_PATH}/guides/"},
-                {"@type": "ListItem", "position": 4, "name": headline, "item": page_url},
+                {"@type": "ListItem", "position": i, "name": name, "item": url}
+                for i, (name, url) in enumerate(crumbs, 1)
             ],
         },
         {
@@ -4239,10 +4348,11 @@ def _guide_article_json_ld(article: dict) -> str:
             "dateModified": article["updated"],
             "author": {"@id": org_id},
             "publisher": {"@id": org_id},
-            "about": {"@id": software_id},
+            "about": ({"@type": "Thing", "name": headline} if article.get("conclusion_label")
+                      else {"@id": software_id}),
             "image": image_url,
-            "articleSection": "Статьи",
-            "keywords": "лабораторный журнал, лабораторная работа, отчёт, электронный журнал",
+            "articleSection": "Вывод лабораторной работы" if article.get("conclusion_label") else "Статьи",
+            "keywords": article.get("keywords", "лабораторный журнал, лабораторная работа, отчёт, электронный журнал"),
             "mainEntityOfPage": page_url,
             "url": page_url,
             "breadcrumb": {"@id": f"{page_url}#breadcrumb"},
@@ -4363,7 +4473,7 @@ async def legal_document_page(request: Request):
 @app.get("/guides", response_class=HTMLResponse)
 @app.get("/guides/", response_class=HTMLResponse)
 async def guides_index(request: Request):
-    articles = sorted(_public_guide_articles(), key=lambda a: a["published"], reverse=True)
+    articles = sorted(_public_guide_articles(), key=lambda a: a.get("updated") or a["published"], reverse=True)
     hub_updated = _guides_hub_lastmod(articles)
     return templates.TemplateResponse(
         request,

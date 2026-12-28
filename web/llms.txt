@@ -32,7 +32,12 @@ Lab-Journal — ООО «АНТИКУСЬ». Канон: **https://labjournal.te
 - [Статьи](https://labjournal.tech/guides/): хаб гайдов
 - [Как оформить отчёт](https://labjournal.tech/guides/kak-oformit-otchet-laboratornoy/)
 - [Как вести лабораторный журнал](https://labjournal.tech/guides/kak-vesti-laboratornyy-zhurnal/)
-- [Вывод к лабораторной](https://labjournal.tech/guides/vyvod-laboratornoy-raboty/)
+- [Как написать вывод к лабораторной работе](https://labjournal.tech/guides/vyvod-laboratornoy-raboty/)
+- [Вывод лабораторной работы по физике](https://labjournal.tech/guides/vyvod-laboratornoy-raboty-po-fizike/)
+- [Вывод лабораторной работы по химии](https://labjournal.tech/guides/vyvod-laboratornoy-raboty-po-himii/)
+- [Вывод лабораторной работы по биологии](https://labjournal.tech/guides/vyvod-laboratornoy-raboty-po-biologii/)
+- [Как сделать вывод по таблице и графику](https://labjournal.tech/guides/vyvod-po-tablice-i-grafiku/)
+- [Что писать в выводе, если гипотеза не подтвердилась](https://labjournal.tech/guides/vyvod-esli-gipoteza-ne-podtverdilas/)
 - [Оформление лабораторной](https://labjournal.tech/guides/oformlenie-laboratornoy-raboty-trebovaniya-primer/)
 - [Журнал лабораторных работ](https://labjournal.tech/guides/zhurnal-laboratornyh-rabot-chto-pisat-oformit/)
 - [Оформление лабораторного журнала](https://labjournal.tech/guides/oformlenie-laboratornogo-zhurnala-gost-kafedra/)
