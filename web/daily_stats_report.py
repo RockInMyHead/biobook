@@ -1,12 +1,16 @@
-"""Суточный отчёт в Telegram: уникальные, среднее время, регистрации."""
+"""Суточный отчёт в Telegram. Анонимная активность браузеров и события сервиса."""
 from __future__ import annotations
 
 import json
 import os
 import threading
 import time
+from collections import Counter
 from datetime import date, datetime, time as dt_time, timedelta, timezone
+from html import escape
+from statistics import median
 from typing import Callable
+from urllib.parse import urlsplit
 
 _REPORT_TZ = timezone(timedelta(hours=int(os.environ.get("ADMIN_TZ_OFFSET_HOURS", "3") or 3)))
 _STATE_NAME = "daily_site_report_state.json"
@@ -20,71 +24,90 @@ def visit_datetime_local(raw: str, tz: timezone | None = None) -> datetime | Non
     if not raw:
         return None
     tz = tz or _REPORT_TZ
-    s = raw.strip()
     try:
-        if s.endswith("Z"):
-            s = s[:-1] + "+00:00"
-        if len(s) >= 19 and s[10] == "T":
-            dt = datetime.fromisoformat(s[:26] if len(s) > 26 else s)
-        else:
-            dt = datetime.fromisoformat(s[:10])
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=tz)
-        return dt.astimezone(tz)
+        stamp = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=tz)
+        return stamp.astimezone(tz)
     except ValueError:
         return None
 
 
-def metrics_from_day_visits(
-    by_visitor: dict[str, list[dict]],
-    *,
-    report_day: date,
-    tz: timezone | None = None,
-    classify: Callable[[list[dict]], str],
-    quality_passes: Callable[[str, str], bool],
-    quality_mode: str = "human",
-) -> dict:
-    tz = tz or _REPORT_TZ
-    durations: list[float] = []
-    uniques = 0
-    pageviews = 0
+def _rapid(hits):
+    if len(hits) < 12:
+        return False
+    stamps = sorted(t for h in hits if (t := visit_datetime_local(h["created_at"])))
+    return any((b - a).total_seconds() <= 10 for a, b in zip(stamps, stamps[11:]))
 
-    for hits in by_visitor.values():
-        day_hits = [
-            h
-            for h in hits
-            if (visit_datetime_local(h.get("created_at") or "", tz) or datetime.min.replace(tzinfo=tz)).date()
-            == report_day
-        ]
-        if not day_hits:
-            continue
-        q = classify(day_hits)
-        if not quality_passes(q, quality_mode):
-            continue
-        uniques += 1
-        pageviews += len(day_hits)
-        times = [
-            t
-            for t in (visit_datetime_local(h.get("created_at") or "", tz) for h in day_hits)
-            if t is not None
-        ]
-        if len(times) >= 2:
-            times.sort()
-            durations.append(max(0.0, (times[-1] - times[0]).total_seconds()))
+
+def _self_ref(hit):
+    if hit["source"] != "Внутренний переход":
+        return False
+    try:
+        url = urlsplit(hit["referrer"])
+        return (url.path or "/") == hit["path"] and bool(url.hostname)
+    except ValueError:
+        return False
+
+
+def metrics_from_day_visits(by_visitor: dict, *, report_day: date, signals: dict) -> dict:
+    """Inputs are scoped to a single reporting day. Counts are disjoint by cookie.
+
+    A solitary page without JS is not evidence of a bot. Repeated UA clusters
+    require the same source pattern and no JS confirmations. Active time can
+    continue into today on a page first opened yesterday.
+    """
+    clusters = Counter()
+    for visitor, hits in by_visitor.items():
+        if len(hits) == 1 and visitor not in signals:
+            h = hits[0]
+            if h["user_agent"] and h["source"] in ("Внутренний переход", "Прямой заход"):
+                clusters[h["user_agent"], h["source"]] += 1
+
+    groups = Counter()
+    durations = []
+    for visitor in by_visitor.keys() | signals.keys():
+        hits = by_visitor.get(visitor, [])
+        data = signals.get(visitor, {})
+        ms = data.get("active_ms", 0)
+        action = data.get("interacted") or data.get("photo")
+        if data.get("photo"):
+            groups["preview_visitors"] += 1
+        if action or ms >= 10000:
+            groups["active_visitors"] += 1
+            groups["with_action" if action else "read_only"] += 1
+            if any(h["path"] == "/login" for h in hits):
+                groups["auth_visitors"] += 1
+            if ms > 0:
+                durations.append(ms / 1000)
+        elif not data and hits and (
+            _rapid(hits) or (len(hits) == 1 and (
+                _self_ref(hits[0]) or clusters[hits[0]["user_agent"], hits[0]["source"]] >= 10
+            ))
+        ):
+            groups["suspicious_visitors"] += 1
         else:
-            durations.append(0.0)
-
-    avg_sec = sum(durations) / len(durations) if durations else 0.0
+            groups["unknown_visitors"] += 1
     return {
         "day": report_day.isoformat(),
-        "unique_visitors": uniques,
-        "pageviews": pageviews,
-        "avg_session_seconds": round(avg_sec, 1),
-        "sessions_with_span": sum(1 for d in durations if d > 0),
+        "raw_visitors": len(by_visitor.keys() | signals.keys()),
+        "pageviews": sum(map(len, by_visitor.values())),
+        "js_visitors": len(signals),
+        "measured_visitors": len(durations),
+        "avg_active_seconds": sum(durations) / len(durations) if durations else None,
+        "median_active_seconds": median(durations) if durations else None,
+        **{key: groups[key] for key in (
+            "active_visitors", "with_action", "read_only", "suspicious_visitors",
+            "unknown_visitors", "auth_visitors", "preview_visitors",
+        )},
     }
 
 
-def format_duration_ru(seconds: float) -> str:
+def format_duration_ru(seconds: float | None) -> str:
+    if seconds is None:
+        return "нет данных"
+    if 0 < seconds < 1:
+        return "меньше 1 с"
     sec = max(0, int(round(seconds)))
     if sec < 60:
         return f"{sec} сек"
@@ -95,26 +118,74 @@ def format_duration_ru(seconds: float) -> str:
     return f"{hrs} ч {m} мин" if m else f"{hrs} ч"
 
 
-def format_daily_report_message(
-    *,
-    day: date,
-    unique_visitors: int,
-    avg_session_seconds: float,
-    registrations: int,
-    pageviews: int = 0,
-    site_name: str = "Lab-Journal",
-) -> str:
-    day_text = day.strftime("%d.%m.%Y")
-    avg_text = format_duration_ru(avg_session_seconds)
-    extra = f"\n📄 Просмотры: {pageviews}" if pageviews else ""
-    return (
-        f"📊 <b>Отчёт за {day_text}</b> ({site_name})\n\n"
-        f"👤 Уникальные посетители: <b>{unique_visitors}</b>\n"
-        f"⏱ Среднее время на сайте: <b>{avg_text}</b>\n"
-        f"   <i>от первого до последнего просмотра за день</i>\n"
-        f"📝 Регистрации: <b>{registrations}</b>"
-        f"{extra}"
-    )
+def _comparison_lines(previous: dict, external: dict):
+    when = date.fromisoformat(previous["day"]).strftime("%d.%m")
+    started = previous.get("tracking_started")
+    started = datetime.fromisoformat(started) if started else None
+    label = f'активных {previous["active_visitors"]}'
+    if started and started.date().isoformat() >= previous["day"]:
+        label = ("активность ещё не измерялась" if started.date().isoformat() > previous["day"]
+                 else f'{label} с {started:%H:%M}')
+    if previous["avg_active_seconds"] is not None:
+        label += f', среднее {format_duration_ru(previous["avg_active_seconds"])}'
+    lines = [f"🔎 <b>Сверка за {when}</b>",
+             f'Сайт · {label}, регистраций {previous["registrations"]}']
+    status = external["status"]
+    if status == "ok":
+        lines += [
+            f'Метрика без роботов · посетителей {external["users"]}, визитов {external["visits"]}',
+            f'Длительность визита · {format_duration_ru(external["avg_visit_seconds"])}',
+        ]
+        if external["robot_visits"] is not None:
+            lines.append(f'Визитов роботов по Метрике · {external["robot_visits"]}')
+        if external["webvisor_enabled"] is not None:
+            lines.append("Вебвизор " + ("включён" if external["webvisor_enabled"] else "выключен"))
+    else:
+        lines.append({
+            "not_configured": "Для автосверки нужен токен Метрики",
+            "forbidden": "Нет доступа к счётчику Метрики",
+        }.get(status, "Метрика временно недоступна"))
+    lines.append(f'<a href="{escape(external["metrika_url"])}">Метрика</a> · '
+                 f'<a href="{escape(external["webvisor_url"])}">Вебвизор</a>')
+    return lines
+
+
+def format_daily_report_message(metrics: dict, *, previous=None, external=None, until=None) -> str:
+    m = metrics
+    day = date.fromisoformat(m["day"]).strftime("%d.%m.%Y")
+    window = ""
+    if until is not None:
+        zone = "МСК" if until.utcoffset() == timedelta(hours=3) else f"UTC{until:%z}"
+        window = f" до {until:%H:%M} {zone}"
+    lines = [
+        f"📊 <b>Lab-Journal · {day}</b>{window}",
+        "",
+        f'👤 <b>Активных посетителей ≈ {m["active_visitors"]}</b>',
+        f'С действиями {m["with_action"]} · без действий, в фокусе ≥10 с {m["read_only"]}',
+        f'⏱ <b>Активное время на посетителя</b> · измерено у {m["measured_visitors"]}',
+        f'Среднее {format_duration_ru(m["avg_active_seconds"])} · медиана {format_duration_ru(m["median_active_seconds"])}',
+        "",
+        f'Браузеров {m["raw_visitors"]} · просмотров {m["pageviews"]}',
+        f'Подозрительных {m["suspicious_visitors"]} · без подтверждения {m["unknown_visitors"]}',
+        f'Запросов известных роботов отдельно · {m["robot_requests"]}',
+        "",
+        "<b>Действия на сайте</b>",
+        f'Открыли вход или регистрацию · {m["auth_visitors"]} активных',
+        f'Посмотрели своё фото на главной · {m["preview_visitors"]}',
+        f'Новых аккаунтов · <b>{m["registrations"]}</b>',
+        f'Из них создали эксперимент · {m["activated_signups"]}',
+        f'Всего новых экспериментов · {m["experiments"]}',
+        f'Фото загружено в эксперименты · {m["uploads"]}',
+        "",
+        "<i>Учитываем действия или от 10 с в открытой вкладке после согласия. "
+        "Пауза в фоне и после 30 с бездействия. Пропуски не считаем нулями.</i>",
+    ]
+    if previous is not None and external is not None:
+        lines += ["", *_comparison_lines(previous, external)]
+    started = m.get("tracking_started")
+    if started and started[:10] == m["day"]:
+        lines.insert(1, f'<i>Новые счётчики работают с {started[11:16]}. Регистрации и эксперименты за день.</i>')
+    return "\n".join(lines)
 
 
 def _state_path() -> str:

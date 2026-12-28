@@ -36,7 +36,7 @@
         <h1>Лабораторный <b>журнал с&nbsp;ИИ</b> <span>от идеи до защиты</span></h1>
         <p>Соберите записи семестра в одном месте.<br>А мы поможем с&nbsp;расчётами, выводами и&nbsp;отчётами по&nbsp;шаблону.</p>
         <div class="lj-drop" id="photoDrop">
-            <input id="journalPhoto" type="file" accept="image/*" hidden>
+            <input class="ym-disable-keys ym-hide-content" id="journalPhoto" type="file" accept="image/*" hidden>
             <svg class="lj-drop-outline" aria-hidden="true"><rect x="0.5" y="0.5" rx="24" fill="none" stroke="currentColor" stroke-dasharray="7 6"/></svg>
             <button class="lj-button" type="button" id="choosePhoto" aria-describedby="photoHint">
                 Добавить фото <span class="lj-icon lj-icon--add" aria-hidden="true"></span>
@@ -46,7 +46,7 @@
     </div>
 </header>
 
-<dialog class="lj-dialog lj-preview" id="photoPreview" aria-labelledby="photoPreviewTitle">
+<dialog class="lj-dialog lj-preview ym-hide-content" id="photoPreview" aria-labelledby="photoPreviewTitle">
     <form method="dialog"><button class="lj-close" aria-label="Закрыть">×</button></form>
     <h2 id="photoPreviewTitle">Фото для новой записи</h2>
     <img class="ym-hide-content" alt="Выбранная страница тетради">

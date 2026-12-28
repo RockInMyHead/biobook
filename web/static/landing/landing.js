@@ -92,6 +92,7 @@
             bitmap.close();
             image.src = canvas.toDataURL('image/jpeg', .9);
             preview.showModal();
+            window.dispatchEvent(new Event('lj:photo-preview'));
         } catch {
             hint.classList.add('is-error');
             hint.textContent = 'Не удалось открыть фото. Выберите изображение JPEG, PNG или WebP.';

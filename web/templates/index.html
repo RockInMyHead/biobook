@@ -172,7 +172,7 @@
     <link rel="stylesheet" href="{{ assets }}/{{ stylesheet }}.css">
     {% endfor %}
     {% for script in ['landing', 'subjects', 'journal', 'chat'] %}
-    <script defer src="{{ assets }}/{{ script }}.js"></script>
+    <script defer src="{{ assets }}/{{ script }}.js{% if script == 'landing' %}?v=2{% endif %}"></script>
     {% endfor %}
 </head>
 <body data-base="{{ base_path }}">
@@ -213,5 +213,6 @@
     {% set landing_consent = true %}
     {% include "cookie_banner.html" %}
     {% include "yandex_metrika.html" %}
+    {% include "visit_activity.html" %}
 </body>
 </html>

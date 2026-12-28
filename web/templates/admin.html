@@ -803,7 +803,7 @@ function initVisitCharts(d) {
             data: {
                 labels,
                 datasets: [{
-                    label: 'Уникальные посетители',
+                    label: 'Уникальные браузеры',
                     data: uniqData,
                     borderColor: '#22c55e',
                     backgroundColor: 'rgba(34,197,94,0.12)',
@@ -823,7 +823,7 @@ function initVisitCharts(d) {
             data: {
                 labels,
                 datasets: [{
-                    label: 'Просмотры страниц',
+                    label: 'Запросы страниц',
                     data: viewsData,
                     borderColor: '#64CEFB',
                     backgroundColor: 'rgba(100,206,251,0.12)',
@@ -844,14 +844,14 @@ function initVisitCharts(d) {
                 labels: ['24 ч', '7 дн.', '30 дн.', 'Всё время'],
                 datasets: [
                     {
-                        label: 'Уникальные',
+                        label: 'Браузеры',
                         data: [d.visitors_unique_24h ?? 0, d.visitors_unique_7d ?? 0, d.visitors_unique_30d ?? 0, d.visitors_unique_total ?? 0],
                         backgroundColor: 'rgba(34,197,94,0.75)',
                         borderWidth: 0,
                         borderRadius: 6,
                     },
                     {
-                        label: 'Просмотры',
+                        label: 'Запросы страниц',
                         data: [d.visits_24h ?? 0, d.visits_7d ?? 0, d.visits_30d ?? 0, d.visits_total ?? 0],
                         backgroundColor: 'rgba(100,206,251,0.75)',
                         borderWidth: 0,
@@ -876,6 +876,37 @@ function setVisitFilter(mode) {
     if (!analyticsCache) return;
     renderAnalytics(analyticsCache, visitFilterMode);
 }
+function dailyActivitySummary(activity) {
+    if (!activity || typeof activity.day !== 'string' || !activity.day) return '';
+    const count = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString('ru-RU') : '—';
+    const time = seconds => {
+        if (!Number.isFinite(seconds) || seconds <= 0) return 'нет данных';
+        if (seconds < 1) return 'меньше 1 с';
+        const rounded = Math.round(seconds);
+        if (rounded < 60) return `${rounded} с`;
+        return `${Math.floor(rounded / 60)} мин` + (rounded % 60 ? ` ${rounded % 60} с` : '');
+    };
+    const breakdown = [
+        ['С действиями', activity.with_action],
+        ['Без действий, в фокусе от 10 с', activity.read_only],
+        ['Подозрительные', activity.suspicious_visitors],
+        ['Без подтверждения', activity.unknown_visitors],
+    ];
+    const measured = activity.measured_visitors;
+    const timing = measured > 0
+        ? `Активное время на браузер · среднее ${time(activity.avg_active_seconds)} · медиана ${time(activity.median_active_seconds)} · браузеров с замером ${count(measured)}`
+        : 'Активное время пока не измерено';
+    return `
+        <section class="liquid-glass rounded-2xl p-6 mb-6">
+            <h3 class="text-base font-heading font-semibold mb-1">Активность сегодня · ${esc(activity.day.split('-').reverse().join('.'))}</h3>
+            <p class="text-sm mb-3">Активных браузеров <strong style="color:var(--primary);">${count(activity.active_visitors)}</strong> из ${count(activity.raw_visitors)} · запросов известных роботов отдельно ${count(activity.robot_requests)}</p>
+            <dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+                ${breakdown.map(([label, n]) => `<div><dt class="text-xs" style="color:var(--text-muted);">${label}</dt><dd class="text-base font-semibold">${count(n)}</dd></div>`).join('')}
+            </dl>
+            <p class="text-sm mb-1">${timing}</p>
+            <p class="text-xs" style="color:var(--text-muted);">После согласия учитываем действия или от 10 с в открытой вкладке. Пропуски в расчёт времени не входят.</p>
+        </section>`;
+}
 function renderAnalytics(base, mode) {
     const c = document.getElementById('analyticsContent');
     if (!c) return;
@@ -887,54 +918,56 @@ function renderAnalytics(base, mode) {
         return `<button type="button" onclick="setVisitFilter('${id}')" class="text-xs font-semibold py-1.5 px-3 rounded-full transition-colors" style="${on ? 'background:var(--primary);color:var(--primary-fg);' : 'background:var(--surface-2,rgba(127,127,127,.12));color:var(--text-secondary);'}">${label}</button>`;
     };
     const miniTable = (rows, empty) => rows && rows.length
-        ? `<div class="scroll-x"><table class="minitable"><thead><tr><th>#</th><th>Значение</th><th>Просмотры</th><th>Уник.</th></tr></thead><tbody>
+        ? `<div class="scroll-x"><table class="minitable"><thead><tr><th>#</th><th>Значение</th><th>Запросы страниц</th><th>Браузеры</th></tr></thead><tbody>
             ${rows.map((s,i)=>`<tr><td>${i+1}</td><td class="font-medium" style="color:var(--text-main);">${esc(s.label)}</td><td>${s.visits||0}</td><td>${s.visitors||0}</td></tr>`).join('')}
             </tbody></table></div>`
         : `<p class="text-sm" style="color:var(--text-muted);">${empty}</p>`;
     c.innerHTML = `
-        <h3 class="text-sm font-semibold mb-3 uppercase tracking-wide" style="color:var(--text-muted);">Посещаемость сервиса</h3>
+        ${dailyActivitySummary(base.daily_activity)}
+        <h3 class="text-sm font-semibold mb-3 uppercase tracking-wide" style="color:var(--text-muted);">История запросов страниц</h3>
         <div class="flex flex-wrap items-center gap-2 mb-3">
-            ${filterBtn('human', 'Люди')}
-            ${filterBtn('engaged', 'Вовлечённые')}
-            ${filterBtn('raw', 'Сырые')}
+            ${filterBtn('human', 'По страницам')}
+            ${filterBtn('engaged', '2+ просмотра')}
+            ${filterBtn('raw', 'Все записи')}
         </div>
-        <p class="text-xs mb-4" style="color:var(--text-muted);">${esc(d.visit_filter_note || 'Фильтр отсекает ботов и шум. Cookie bio_vid · без API и lab-admin.')}</p>
+        <p class="text-xs mb-4" style="color:var(--text-muted);">${esc(d.visit_filter_note || 'Браузеры считаются по cookie. Запрос страницы не подтверждает активность человека.')}</p>
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Уник. (фильтр)</div><div class="stat-value" style="color:#22c55e;">${d.visitors_unique_total ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Уник. 24 ч</div><div class="stat-value" style="color:#22c55e;">${d.visitors_unique_24h ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Уник. 7 дн.</div><div class="stat-value" style="color:#22c55e;">${d.visitors_unique_7d ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Уник. 30 дн.</div><div class="stat-value" style="color:#22c55e;">${d.visitors_unique_30d ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Регистрации</div><div class="stat-value" style="color:var(--primary);">${d.registrations_total ?? d.total_users ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Конверсия</div><div class="stat-value" style="color:#a78bfa;">${d.conversion_pct ?? 0}%</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Браузеров всего</div><div class="stat-value" style="color:#22c55e;">${d.visitors_unique_total ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Браузеров за 24 ч</div><div class="stat-value" style="color:#22c55e;">${d.visitors_unique_24h ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Браузеров за 7 дн.</div><div class="stat-value" style="color:#22c55e;">${d.visitors_unique_7d ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Браузеров за 30 дн.</div><div class="stat-value" style="color:#22c55e;">${d.visitors_unique_30d ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Аккаунтов всего</div><div class="stat-value" style="color:var(--primary);">${d.registrations_total ?? d.total_users ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Аккаунты / браузеры</div><div class="stat-value" style="color:#a78bfa;">${d.conversion_pct ?? 0}%</div><div class="text-xs" style="color:var(--text-muted);">За всё время · «По страницам»</div></div>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Просмотров</div><div class="stat-value" style="color:var(--text-secondary);">${d.visits_total ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Просм. 24 ч</div><div class="stat-value" style="color:var(--text-secondary);">${d.visits_24h ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Просм. 7 дн.</div><div class="stat-value" style="color:var(--text-secondary);">${d.visits_7d ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Просм. 30 дн.</div><div class="stat-value" style="color:var(--text-secondary);">${d.visits_30d ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Запросов всего</div><div class="stat-value" style="color:var(--text-secondary);">${d.visits_total ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Запросов за 24 ч</div><div class="stat-value" style="color:var(--text-secondary);">${d.visits_24h ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Запросов за 7 дн.</div><div class="stat-value" style="color:var(--text-secondary);">${d.visits_7d ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Запросов за 30 дн.</div><div class="stat-value" style="color:var(--text-secondary);">${d.visits_30d ?? 0}</div></div>
         </div>
+        <h3 class="text-sm font-semibold mb-3 uppercase tracking-wide" style="color:var(--text-muted);">Все браузеры за всё время · без фильтра</h3>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-8">
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Сырые уник.</div><div class="stat-value" style="color:var(--text-muted);font-size:1.25rem;">${raw.visitors_unique_total ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Вовлечённые</div><div class="stat-value" style="color:#64CEFB;font-size:1.25rem;">${q.engaged ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Люди (1 экран)</div><div class="stat-value" style="color:#22c55e;font-size:1.25rem;">${q.human ?? 0}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Отказы / шум</div><div class="stat-value" style="color:#f59e0b;font-size:1.25rem;">${(q.bounce||0)+(q.noise||0)}</div></div>
-            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Боты (UA)</div><div class="stat-value" style="color:#ef4444;font-size:1.25rem;">${q.bot ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Всего в истории</div><div class="stat-value" style="color:var(--text-muted);font-size:1.25rem;">${raw.visitors_unique_total ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">2+ просмотра</div><div class="stat-value" style="color:#64CEFB;font-size:1.25rem;">${q.engaged ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">1 просмотр по фильтру страниц</div><div class="stat-value" style="color:#22c55e;font-size:1.25rem;">${q.human ?? 0}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Отсеяны по страницам</div><div class="stat-value" style="color:#f59e0b;font-size:1.25rem;">${(q.bounce||0)+(q.noise||0)}</div></div>
+            <div class="liquid-glass stat-card"><div class="text-xs mb-1" style="color:var(--text-muted);">Боты в истории (UA)</div><div class="stat-value" style="color:#ef4444;font-size:1.25rem;">${q.bot ?? 0}</div></div>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
             <div class="liquid-glass rounded-2xl p-6">
-                <h3 class="text-base font-heading font-semibold mb-1">Уникальные по дням</h3>
+                <h3 class="text-base font-heading font-semibold mb-1">Браузеры по дням</h3>
                 <p class="text-xs mb-4" style="color:var(--text-muted);">30 дней · текущий фильтр</p>
                 <div class="chart-container" style="height:220px;"><canvas id="visitUniquesChart"></canvas></div>
             </div>
             <div class="liquid-glass rounded-2xl p-6">
-                <h3 class="text-base font-heading font-semibold mb-1">Просмотры по дням</h3>
-                <p class="text-xs mb-4" style="color:var(--text-muted);">GET HTML · текущий фильтр</p>
+                <h3 class="text-base font-heading font-semibold mb-1">Запросы страниц по дням</h3>
+                <p class="text-xs mb-4" style="color:var(--text-muted);">30 дней · текущий фильтр</p>
                 <div class="chart-container" style="height:220px;"><canvas id="visitViewsChart"></canvas></div>
             </div>
         </div>
         <div class="liquid-glass rounded-2xl p-6 mb-10">
             <h3 class="text-base font-heading font-semibold mb-1">Сводка по периодам</h3>
-            <p class="text-xs mb-4" style="color:var(--text-muted);">Уникальные и просмотры</p>
+            <p class="text-xs mb-4" style="color:var(--text-muted);">Браузеры и запросы страниц · текущий фильтр</p>
             <div class="chart-container" style="height:200px;"><canvas id="visitPeriodChart"></canvas></div>
         </div>
         <h3 class="text-sm font-semibold mb-3 uppercase tracking-wide" style="color:var(--text-muted);">Откуда приходят и по каким запросам</h3>

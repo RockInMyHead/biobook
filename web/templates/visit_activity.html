@@ -1,0 +1,3 @@
+{% if not demo_mode|default(false) and request is defined and request.state is defined and request.state.visit_token|default('') %}
+<script defer src="{{ base_path }}/static/visit-activity.js?v=1" data-token="{{ request.state.visit_token }}" data-endpoint="{{ base_path }}/api/visits/activity"></script>
+{% endif %}

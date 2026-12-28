@@ -41,6 +41,13 @@ jobs:
       - name: Test Print Bridge
         run: python -m unittest discover -s tests -p test_print_bridge.py
 
+      - name: Check activity tracking and daily reports
+        run: |
+          python -m unittest discover -s tests -p 'test_daily_stats_report.py'
+          python -m unittest discover -s tests -p 'test_metrika_report.py'
+          python -m unittest discover -s tests -p 'test_visit_activity_http.py'
+          node --test tests/visit_activity.test.cjs
+
       - name: Import app
         env:
           BASE_PATH: ""

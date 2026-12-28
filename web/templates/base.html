@@ -769,7 +769,7 @@
                 <div class="flex-grow min-w-0">
                     <div class="font-heading font-semibold text-sm mb-1">Мы используем cookies</div>
                     <p class="app-cookie-copy">
-                        Нужны для входа и корректной работы сервиса. Согласие сохраняется на год.
+                        Нужны для входа, работы сервиса и измерения активности на сайте. Согласие сохраняется на год.
                     </p>
                 </div>
                 <button type="button" id="acceptAppCookies" class="app-cookie-accept">
@@ -823,9 +823,11 @@
                 writeCookie(KEY, 'accepted', DAYS);
                 writeCookie(DATE_KEY, now, DAYS);
                 banner.hidden = true;
+                window.dispatchEvent(new Event('lj:consent'));
             });
         })();
     </script>
     {% if active_page != 'account' %}{% include "yandex_metrika.html" %}{% endif %}
+    {% include "visit_activity.html" %}
 </body>
 </html>

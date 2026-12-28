@@ -91,6 +91,33 @@ jobs:
             -e "ssh -F $HOME/.ssh/config" \
             web/ lj-prod:/tmp/biobook-web-release/
 
+      - name: Configure optional read-only Metrika integration
+        if: ${{ !inputs.demo_public_key && github.ref == 'refs/heads/main' }}
+        env:
+          METRIKA_TOKEN: ${{ secrets.YANDEX_METRIKA_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$METRIKA_TOKEN" ]]; then
+            echo "No Metrika secret supplied, keeping server configuration"
+            exit 0
+          fi
+          [[ "$METRIKA_TOKEN" =~ ^[a-zA-Z0-9._~-]+$ ]] || { echo "Invalid Metrika token format"; exit 1; }
+          # SSH stdin only. Keep all other settings intact and replace the file atomically.
+          update=$(cat <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          IFS= read -r token
+          file=/etc/biobook.env
+          test -f "$file"
+          tmp=$(mktemp /etc/.biobook.env.XXXXXXXX)
+          trap "rm -f -- $tmp" EXIT
+          sed "/^YANDEX_METRIKA_TOKEN=/d" "$file" > "$tmp"
+          printf "\nYANDEX_METRIKA_TOKEN=%s\n" "$token" >> "$tmp"
+          mv "$tmp" "$file"
+          REMOTE
+          )
+          printf '%s\n' "$METRIKA_TOKEN" | ssh lj-prod "sudo -n bash -c '$update'"
+
       - name: Install & restart biobook
         if: ${{ !inputs.demo_public_key }}
         env:
@@ -174,7 +201,7 @@ jobs:
             fi
           fi
 
-          for path in app.py templates/experiment_detail.html templates/materials.html templates/inventory_card.html templates/inventory_print.html static/inventory-print.js; do
+          for path in app.py daily_stats_report.py services/visit_activity.py services/metrika_report.py static/visit-activity.js templates/experiment_detail.html templates/materials.html templates/inventory_card.html templates/inventory_print.html static/inventory-print.js; do
             cmp "$SRC/$path" "$DST/$path"
           done
 
@@ -199,6 +226,15 @@ jobs:
             test "$code" = "401"
           done
 
+          curl -fsS --max-time 10 http://127.0.0.1:3001/static/visit-activity.js | cmp - "$DST/static/visit-activity.js"
+          # No synthetic users, activity events or Telegram messages in the smoke test.
+          status=$(curl -sS --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/api/visits/activity)
+          test "$status" = 403
+          if sudo grep -q "^YANDEX_METRIKA_TOKEN=." /etc/biobook.env; then
+            echo "METRIKA_CONFIG=present"
+          else
+            echo "METRIKA_CONFIG=not_configured"
+          fi
           echo "DEPLOY_OK sha=${GIT_SHA:-unknown}"
           REMOTE
 

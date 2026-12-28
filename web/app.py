@@ -61,6 +61,7 @@ from services.yookassa_webhook import YooKassaWebhookService
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from guide_publish import apply_scheduled_publish_metadata, guide_is_public, public_guide_articles
 import daily_stats_report
+from services import visit_activity, metrika_report
 
 _GRAPH_SCOPE = ExperimentGraphScopePolicy()
 _PRINT_BRIDGE = PrintBridgeRelay()
@@ -480,7 +481,7 @@ def path_is_public(path: str) -> bool:
         return True
     if path in SEO_DISCOVERY_PATHS:
         return True
-    if path == "/api/labos-lead":
+    if path in ("/api/labos-lead", "/api/visits/activity"):
         return True
     if path == "/api/tg/webhook":
         return True
@@ -1055,6 +1056,7 @@ class YooPaymentDB(Base):
 
 
 Base.metadata.create_all(bind=engine)
+visit_activity.initialize(engine, daily_stats_report.report_timezone())
 
 from sqlalchemy import text
 
@@ -2140,16 +2142,20 @@ def _record_service_visit(
     referer: str = "",
     request_url: str = "",
     user_agent: str = "",
+    page_token: str,
     is_bot: bool = False,
 ) -> None:
     if not visitor_id:
         return
-    # Do not persist obvious bots — keeps uniques honest
-    if is_bot:
-        return
-    attr = _parse_visit_attribution(referer, request_url)
     db = SessionLocal()
     try:
+        if is_bot:
+            # Only a daily count, never an id or browser details for known crawlers.
+            visit_activity.increment(db, datetime.datetime.now(daily_stats_report.report_timezone()).date(), "robot_requests")
+            db.commit()
+            return
+        attr = _parse_visit_attribution(referer, request_url)
+        visit_activity.issue_page(db, page_token, visitor_id[:64], inner_path)
         db.add(
             ServiceVisitDB(
                 visitor_id=visitor_id[:64],
@@ -2170,6 +2176,7 @@ def _record_service_visit(
         db.commit()
     except Exception:
         db.rollback()
+        _TG_LOG.warning("traffic event=page_record_failed")
     finally:
         db.close()
 
@@ -2475,70 +2482,79 @@ def _service_visit_analytics(db: Session) -> dict:
         "registrations_30d": int(regs_since(30)),
         "conversion_pct": conversion_pct,
         "visit_filter_note": (
-            "Люди = без ботов, юр.шума и одиночных прямых заходов на /. "
-            "Вовлечённые = 2+ просмотра. Сырые = всё из БД (вкл. сканеры)."
+            "Исторические фильтры по cookie. «По страницам» исключает служебные запросы и одиночные "
+            "прямые входы на главную. «2+ просмотра» учитывает повторные просмотры. "
+            "Оба фильтра могут включать роботов. Подтверждение активности показано отдельно."
         ),
     }
 
 
-def _count_registrations_for_local_day(db: Session, report_day: datetime.date) -> int:
-    tz = daily_stats_report.report_timezone()
-    day_start = datetime.datetime.combine(report_day, datetime.time.min, tzinfo=tz)
-    day_end = day_start + datetime.timedelta(days=1)
-    since = day_start.isoformat()
-    until = day_end.isoformat()
-    try:
-        return (
-            db.query(func.count(AuditLogDB.id))
-            .filter(AuditLogDB.action == "register")
-            .filter(AuditLogDB.created_at >= since)
-            .filter(AuditLogDB.created_at < until)
-            .scalar()
-            or 0
-        )
-    except Exception:
-        return 0
-
-
 def _build_daily_site_report(report_day: datetime.date) -> dict:
-    db = SessionLocal()
-    try:
-        rows = _load_visit_rows(db)
+    tz = daily_stats_report.report_timezone()
+    start = datetime.datetime.combine(report_day, datetime.time.min, tzinfo=tz)
+    # Legacy app tables use the server's naive local time, not ISO strings with offsets.
+    since = start.astimezone().replace(tzinfo=None).isoformat()
+    until = (start + datetime.timedelta(days=1)).astimezone().replace(tzinfo=None).isoformat()
+    with SessionLocal() as db:
+        tracking_start = visit_activity.started_at(db)
+        traffic_since = max(since, tracking_start.astimezone().replace(tzinfo=None).isoformat()) if tracking_start else since
+        rows = db.query(ServiceVisitDB).filter(
+            ServiceVisitDB.created_at >= traffic_since, ServiceVisitDB.created_at < until,
+            ServiceVisitDB.is_bot != "1",
+        ).all()
         by_visitor = _group_visits_by_visitor(rows)
-        visit_metrics = daily_stats_report.metrics_from_day_visits(
-            by_visitor,
-            report_day=report_day,
-            tz=daily_stats_report.report_timezone(),
-            classify=_classify_visitor_quality,
-            quality_passes=_quality_passes,
-            quality_mode="human",
+        signals, counts = visit_activity.read_day(db, report_day)
+        result = daily_stats_report.metrics_from_day_visits(
+            by_visitor, report_day=report_day, signals=signals,
         )
-        visit_metrics["registrations"] = int(_count_registrations_for_local_day(db, report_day))
-        return visit_metrics
-    finally:
-        db.close()
+        result["tracking_started"] = tracking_start.isoformat() if tracking_start else None
+        events = db.query(AuditLogDB.user_id, AuditLogDB.action, AuditLogDB.created_at).filter(
+            AuditLogDB.created_at >= since, AuditLogDB.created_at < until,
+            (AuditLogDB.action == "register") |
+            ((AuditLogDB.action == "create") & (AuditLogDB.entity_type == "experiment"))
+        ).all()
+    signups = {user: stamp for user, action, stamp in events if action == "register"}
+    creations = [(user, stamp) for user, action, stamp in events if action == "create"]
+    activated = {user for user, stamp in creations if user in signups and stamp >= signups[user]}
+    result.update(counts, registrations=len(signups), experiments=len(creations),
+                  activated_signups=len(activated))
+    return result
+
+
+def _daily_report_text(report_day: datetime.date):
+    until = datetime.datetime.now(daily_stats_report.report_timezone())
+    metrics = _build_daily_site_report(report_day)
+    yesterday = report_day - datetime.timedelta(days=1)
+    previous = _build_daily_site_report(yesterday)
+    # Compare the same completed calendar day in both systems.
+    external = metrika_report.daily_comparison(yesterday)
+    body = daily_stats_report.format_daily_report_message(
+        metrics, previous=previous, external=external,
+        until=until if until.date() == report_day else None,
+    )
+    return body, metrics, external["status"]
 
 
 def _deliver_daily_site_report(report_day: datetime.date) -> None:
     if daily_stats_report.report_already_sent(report_day):
         return
-    metrics = _build_daily_site_report(report_day)
-    body = daily_stats_report.format_daily_report_message(
-        day=report_day,
-        unique_visitors=int(metrics["unique_visitors"]),
-        avg_session_seconds=float(metrics["avg_session_seconds"]),
-        registrations=int(metrics["registrations"]),
-        pageviews=int(metrics.get("pageviews") or 0),
-    )
-    tg_notify(body, purpose="отчёт за день")
+    body, metrics, metrika_status = _daily_report_text(report_day)
+    chats = _tg_load_chat_ids()
+    if not chats:
+        _tg_journal("WARNING", "no_recipients", purpose="отчёт за день")
+        return
+    # Already on the report thread. Never mark an unconfirmed send as delivered.
+    sent = [_tg_send_to(chat, body, purpose="отчёт за день") for chat in chats]
+    if not any(sent):
+        return
     daily_stats_report.mark_report_sent(report_day)
     _TG_LOG.info(
-        "daily_report sent day=%s uniques=%s registrations=%s avg_s=%s",
-        report_day.isoformat(),
-        metrics["unique_visitors"],
-        metrics["registrations"],
-        metrics["avg_session_seconds"],
+        "daily_report sent day=%s uniques=%s registrations=%s active=%s avg_s=%s metrika=%s",
+        report_day.isoformat(), metrics["raw_visitors"], metrics["registrations"],
+        metrics["active_visitors"], metrics["avg_active_seconds"], metrika_status,
     )
+    with SessionLocal.begin() as db:
+        visit_activity.prune(db, report_day)
 
 
 def start_daily_report_scheduler() -> None:
@@ -2564,19 +2580,57 @@ def start_daily_report_scheduler() -> None:
     )
 
 
+def _record_activity_signal(visitor_id, body):
+    with SessionLocal() as db:
+        # Serialize tab updates before reading the cumulative checkpoint.
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        ok = visit_activity.record(db, visitor_id, body, daily_stats_report.report_timezone())
+        db.commit()
+        return ok
+
+
+@app.post("/api/visits/activity", include_in_schema=False)
+async def record_activity(request: Request):
+    visitor_id = request.cookies.get(VISITOR_COOKIE, "")
+    origin = request.headers.get("origin")
+    if (DEMO_MODE or not re.fullmatch(r"[0-9a-f]{32}", visitor_id)
+            or _is_bot_user_agent(request.headers.get("user-agent", ""))
+            or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+            or (origin and origin not in {str(request.base_url).rstrip("/"), SITE_ORIGIN.rstrip("/")})):
+        return Response(status_code=403)
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return Response(status_code=415)
+    raw = bytearray()
+    async for part in request.stream():
+        if len(raw) + len(part) > 512:
+            return Response(status_code=413)
+        raw.extend(part)
+    try:
+        body = json.loads(raw)
+    except (ValueError, UnicodeError):
+        return Response(status_code=400)
+    if not visit_activity.valid_signal(body):
+        return Response(status_code=400)
+    ok = await run_in_threadpool(_record_activity_signal, visitor_id, body)
+    return Response(status_code=204 if ok else 403)
+
+
 @app.middleware("http")
 async def service_visit_middleware(request: Request, call_next):
     inner = _request_inner_path(request)
+    if inner == "/api/visits/activity":
+        return await call_next(request)
     visitor_id = (request.cookies.get(VISITOR_COOKIE) or "").strip()
-    new_visitor = False
-    if not visitor_id:
+    new_visitor = not re.fullmatch(r"[0-9a-f]{32}", visitor_id)
+    if new_visitor:
         visitor_id = uuid.uuid4().hex
-        new_visitor = True
-    referer = (request.headers.get("referer") or request.headers.get("referrer") or "").strip()
-    request_url = str(request.url)
     user_agent = (request.headers.get("user-agent") or "").strip()
     is_bot = _is_bot_user_agent(user_agent)
     was_head = bool(getattr(request.state, "biobook_was_head", False) or request.scope.get("biobook_was_head"))
+    track = (not was_head and not DEMO_MODE and _should_track_service_visit(inner, request.method)
+             and inner != "/yandex_bd93356772fa18fd.html"
+             and "prefetch" not in (request.headers.get("sec-purpose") or request.headers.get("purpose", "")).lower())
+    request.state.visit_token = secrets.token_hex(16) if track and not is_bot else ""
     if request.method == "POST" and inner in _PASSWORD_ROUTES:
         try:
             response = await call_next(request)
@@ -2588,24 +2642,21 @@ async def service_visit_middleware(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
     else:
         response = await call_next(request)
-    if new_visitor and not is_bot:
-        response.set_cookie(
-            VISITOR_COOKIE,
-            visitor_id,
-            max_age=VISITOR_COOKIE_MAX_AGE,
-            httponly=True,
-            samesite="lax",
-            secure=COOKIE_SECURE,
-            path=SESSION_COOKIE_PATH,
-        )
-    if (not was_head) and (not is_bot) and _should_track_service_visit(inner, request.method):
-        _record_service_visit(
-            visitor_id,
-            inner,
-            referer=referer,
-            request_url=request_url,
-            user_agent=user_agent,
-            is_bot=False,
+    if (track and response.status_code == 200
+            and response.headers.get("content-type", "").split(";")[0].lower() == "text/html"):
+        if not is_bot:
+            # The token belongs to one page of one browser, never a shared cache.
+            response.headers["Cache-Control"] = "private, no-store"
+            if new_visitor:
+                response.set_cookie(
+                    VISITOR_COOKIE, visitor_id, max_age=VISITOR_COOKIE_MAX_AGE,
+                    httponly=True, samesite="lax", secure=COOKIE_SECURE, path=SESSION_COOKIE_PATH,
+                )
+        await run_in_threadpool(
+            _record_service_visit, visitor_id, inner,
+            referer=request.headers.get("referer") or request.headers.get("referrer") or "",
+            request_url=str(request.url), user_agent=user_agent,
+            is_bot=is_bot, page_token=request.state.visit_token,
         )
     return response
 
@@ -2741,6 +2792,9 @@ async def session_auth_middleware(request: Request, call_next):
     (anyone could open a friend's cabinet by changing the URL).
     """
     request.state.auth_user = None
+    if _request_inner_path(request) == "/api/visits/activity":
+        # Public write-only beacon. Does not read session credentials or mutate account state.
+        return await call_next(request)
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         with SessionLocal() as db:
@@ -8595,6 +8649,8 @@ async def upload_file(request: Request, file: UploadFile = File(...), exp_id: st
         db.add(MediaUploadDB(filename=filename, owner_id=username, exp_id=exp_id or None,
                              chat_id=chat_id or None, size=size, media_type=media,
                              original_name=os.path.basename(file.filename or filename)))
+        if exp_id and not DEMO_MODE:
+            visit_activity.increment(db, datetime.datetime.now(daily_stats_report.report_timezone()).date(), "uploads")
         os.replace(staged, path)
         db.commit()
         return JSONResponse({"url": upload_public_url(filename)})
@@ -9008,6 +9064,7 @@ _KERNEL_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
 _KERNEL_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kernel_worker.py")
 _KERNEL_TIMEOUT_SEC = 20
 _KERNEL_SECRET_ENV_KEYS = (
+    "YANDEX_METRIKA_TOKEN",
     "AI_API_KEY",
     "AI_API_URL",
     "AI_CHAT_MODEL",
@@ -11244,6 +11301,9 @@ async def admin_analytics(request: Request, db: Session = Depends(get_db)):
         key=lambda x: x["experiments"], reverse=True
     )[:20]
     visit_stats = _service_visit_analytics(db)
+    visit_stats["daily_activity"] = _build_daily_site_report(
+        datetime.datetime.now(daily_stats_report.report_timezone()).date()
+    )
     
     return JSONResponse({
         "total_users": len(users),
